@@ -647,9 +647,8 @@ interface ExploreProps {
                 userPubkey={userPubkey}
                 onPinAlbum={onPinAlbum}
                 isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)}
-                showTrendingLabel={true}
                 libraryPresence={libraryPresence}
-              />
+                />
             ))}
           </div>
         </section>

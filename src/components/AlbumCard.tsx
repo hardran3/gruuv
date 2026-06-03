@@ -31,7 +31,6 @@ interface AlbumCardProps {
   onBroadcast?: (name: string, artist: string) => Promise<void>;
   userPubkey?: string;
   isOtherUser?: boolean;
-  showTrendingLabel?: boolean;
   onPinAlbum?: (title: string, artist: string) => void;
   isPinned?: boolean;
   libraryPresence?: Set<string>;
@@ -49,7 +48,6 @@ const AlbumCard = memo(function AlbumCard({
   onBroadcast,
   userPubkey,
   isOtherUser,
-  showTrendingLabel,
   onPinAlbum,
   isPinned,
   libraryPresence
@@ -268,11 +266,6 @@ const AlbumCard = memo(function AlbumCard({
             {album.count} {album.count === 1 ? 'Song' : 'Songs'}
           </p>
           <div className="flex items-center gap-1.5">
-            {showTrendingLabel && (
-              <span className="text-[8px] font-black text-orange-500/80 uppercase tracking-tighter flex items-center gap-0.5">
-                Trending
-              </span>
-            )}
             {bestVersion && (
               <div className="flex items-center gap-1 px-1.5 py-0.5 bg-white/5 rounded border border-white/5 text-[8px] font-black text-zinc-500 uppercase tracking-widest shrink-0">
                 <span>{normalizeFormat(bestVersion.format || '')}</span>
