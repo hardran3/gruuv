@@ -3,22 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { memo, useMemo } from 'react';
+import { memo } from 'react';
 import { 
   Users, 
-  Sparkle,
-  Radio,
-  Clock
+  Sparkle
 } from 'lucide-react';
 import { Track, NostrProfile, UserStatus } from '../types';
-import * as nip19 from 'nostr-tools/nip19';
 
 interface RightSidebarProps {
   tracks: Track[];
   profiles: Record<string, NostrProfile>;
   userStatuses: Record<string, UserStatus>;
   onViewUserLibrary: (pubkey: string) => void;
-  onOpenArtist: (artist: string) => void;
   activeUsersPubkeys: string[];
   followersCount?: Record<string, number>;
 }
@@ -28,74 +24,14 @@ const RightSidebar = memo(function RightSidebar({
   profiles,
   userStatuses,
   onViewUserLibrary,
-  onOpenArtist,
   activeUsersPubkeys,
   followersCount = {}
 }: RightSidebarProps) {
-
-  // Recently Added Artists logic from original Explore
-  const recentArtists = useMemo(() => {
-    const artistMap = new Map<string, { name: string; image: string; latest: number; count: number; pubkey?: string }>();
-    tracks.forEach(t => {
-      if (t.deleted) return;
-      const existing = artistMap.get(t.artist);
-      if (!existing || t.createdAt > existing.latest) {
-        artistMap.set(t.artist, {
-          name: t.artist,
-          image: t.image || '',
-          latest: t.createdAt,
-          count: (existing?.count || 0) + 1,
-          pubkey: t.pubkey
-        });
-      } else {
-        existing.count++;
-      }
-    });
-
-    return Array.from(artistMap.values())
-      .sort((a, b) => b.latest - a.latest)
-      .slice(0, 8); // Top 8 recent artists
-  }, [tracks]);
 
   return (
     <div className="w-80 bg-[#12121A] border-l border-white/5 flex flex-col h-full overflow-hidden">
       <div className="flex-1 overflow-y-auto p-5 space-y-8 custom-scrollbar">
         
-        {/* Recent Artists Section */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between border-b border-white/5 pb-3">
-            <h4 className="font-display font-bold text-white text-xs tracking-widest uppercase flex items-center gap-2">
-              <Clock className="w-3.5 h-3.5 text-orange-400" />
-              Recent Artists
-            </h4>
-          </div>
-          <div className="space-y-3">
-            {recentArtists.map((artist) => (
-              <button
-                key={artist.name}
-                onClick={() => onOpenArtist(artist.name)}
-                className="w-full group flex items-center gap-3 p-2 rounded-xl hover:bg-white/5 transition-all text-left cursor-pointer border-none bg-transparent select-none"
-              >
-                <div className="w-10 h-10 rounded-full border border-white/10 p-0.5 shrink-0 overflow-hidden bg-[#16161E]">
-                  <img 
-                    src={artist.image || `https://api.dicebear.com/7.x/bottts/svg?seed=${artist.name}`} 
-                    className="w-full h-full rounded-full object-cover grayscale group-hover:grayscale-0 transition-all duration-300" 
-                    alt={artist.name}
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-zinc-300 group-hover:text-orange-400 truncate transition-colors">
-                    {artist.name}
-                  </p>
-                  <p className="text-[9px] text-zinc-500 font-mono font-bold uppercase tracking-tight">
-                    {artist.count} {artist.count === 1 ? 'Track' : 'Tracks'}
-                  </p>
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
-
         {/* Community Section (Moved from SocialFeed for global visibility) */}
         <section className="space-y-4">
           <div className="flex items-center justify-between border-b border-white/5 pb-3">

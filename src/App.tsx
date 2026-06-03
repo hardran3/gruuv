@@ -2382,7 +2382,6 @@ export default function App() {
             profiles={profiles}
             userStatuses={userStatuses}
             onViewUserLibrary={handleViewUserLibrary}
-            onOpenArtist={handleNavigateToArtist}
             activeUsersPubkeys={activeUsersPubkeys}
             followersCount={followersCount}
           />
