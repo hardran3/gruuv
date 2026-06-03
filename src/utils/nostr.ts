@@ -2363,8 +2363,8 @@ class NostrBlossomManager {
    */
   private async getBlossomAuthHeader(
     operation: 'upload' | 'mirror' | 'delete',
-    sha256Hex: string,
-    targetServerUrl: string,
+    sha256Hex?: string,
+    targetServerUrl?: string,
     file?: { name: string; type: string; size: number },
     tempPrivKey?: string,
     method?: string,
@@ -2372,7 +2372,7 @@ class NostrBlossomManager {
   ): Promise<string> {
     const timestamp = Math.floor(Date.now() / 1000);
     const expiration = timestamp + 3600;
-    const cleanServerUrl = targetServerUrl.replace(/\/+$/, '');
+    const cleanServerUrl = targetServerUrl?.replace(/\/+$/, '');
 
     // Core tags first: t, expiration, then conditional size, then x
     const tags: string[][] = [
@@ -2384,14 +2384,18 @@ class NostrBlossomManager {
       tags.push(['size', String(file.size)]);
     }
 
-    tags.push(['x', sha256Hex]);
+    if (sha256Hex) {
+      tags.push(['x', sha256Hex]);
+    }
 
     // Optional tags required by strict servers
-    try {
-      const urlObj = new URL(cleanServerUrl);
-      tags.push(['server', urlObj.hostname]); // BUD-02: Must be domain name only
-    } catch (e) {
-      tags.push(['server', cleanServerUrl]);
+    if (cleanServerUrl) {
+      try {
+        const urlObj = new URL(cleanServerUrl);
+        tags.push(['server', urlObj.hostname]); // BUD-02: Must be domain name only
+      } catch (e) {
+        tags.push(['server', cleanServerUrl]);
+      }
     }
 
     if (method) {
@@ -2405,7 +2409,11 @@ class NostrBlossomManager {
     // Passing non-ASCII filenames breaks server-side NIP-01 canonicalization on many backends.
 
     // Use purely ASCII-safe static content strings to avoid JSON serialization discrepancies
-    const contentStr = operation === 'delete' ? `Delete Blossom blob` : `Uploading ${sha256Hex}`;
+    const contentStr = operation === 'delete' 
+      ? `Delete Blossom blob` 
+      : sha256Hex 
+        ? `Uploading ${sha256Hex}` 
+        : `Mirroring to Blossom`;
 
     const authEvent = {
       kind: 24242,
@@ -2548,10 +2556,10 @@ class NostrBlossomManager {
   public async mirrorToBlossom(
     targetServerUrl: string,
     sourceUrl: string,
-    sha256Hex: string,
+    sha256Hex?: string,
     tempPrivKey?: string,
     size?: number
-  ): Promise<void> {
+  ): Promise<string> {
     const cleanServerUrl = targetServerUrl.replace(/\/+$/, '');
     const mirrorUrl = `${cleanServerUrl}/mirror`;
 
@@ -2581,17 +2589,19 @@ class NostrBlossomManager {
         const errText = await response.text();
         throw new Error(`HTTP ${response.status}: ${errText}`);
       }
-      return response.json();
+      
+      const json = await response.json();
+      return json.url || `${cleanServerUrl}/${json.sha256}`;
     };
 
     try {
-      await performRequest('PUT', 'Nostr ');
+      return await performRequest('PUT', 'Nostr ');
     } catch (err: any) {
       try {
-        await performRequest('PUT', 'Blossom ');
+        return await performRequest('PUT', 'Blossom ');
       } catch (err2: any) {
         try {
-          await performRequest('POST', 'Nostr ');
+          return await performRequest('POST', 'Nostr ');
         } catch (err3: any) {
           throw new Error(`Mirror failed on all strategies: ${err3?.message || err3}`);
         }

@@ -1396,7 +1396,8 @@ const UploadTrack = memo(function UploadTrack({
             }
 
             // 3. Cover Art
-            if (item.coverUrl && item.coverUrl.startsWith('blob:')) {
+            const isLikelyBlossom = item.coverUrl?.match(/[0-9a-f]{64}(\.[a-zA-Z0-9]+)?$/i) && item.coverUrl.startsWith('http');
+            if (item.coverUrl && !isLikelyBlossom) {
               try {
                 const artRes = await fetch(item.coverUrl);
                 const artBlob = await artRes.blob();
@@ -1425,7 +1426,18 @@ const UploadTrack = memo(function UploadTrack({
                   }
                 }
               } catch (e) {
-                console.warn('Cover upload failed', e);
+                console.warn('Direct cover fetch failed (CORS?), trying server-side mirror (BUD-06):', e);
+                // Fallback to BUD-06 mirroring if direct fetch fails (likely CORS)
+                try {
+                  const mirroredUrl = await nostrClient.mirrorToBlossom(activeBlossomServer, item.coverUrl, undefined, batchTempKey);
+                  if (mirroredUrl) {
+                    finalCoverUrl = mirroredUrl;
+                    console.log(`Successfully mirrored cover art via BUD-06: ${mirroredUrl}`);
+                  }
+                } catch (mirrorErr) {
+                  console.warn('Server-side cover mirroring also failed, using original URL:', mirrorErr);
+                  // finalCoverUrl remains item.coverUrl (original)
+                }
               }
             }
 

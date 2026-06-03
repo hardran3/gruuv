@@ -1471,7 +1471,7 @@ export default function App() {
         const existing = allLocalTracks.find(t => t.sha256 === sha256Hex && t.pubkey === userProfile.pubkey);
         
         if (!existing) {
-          const trackData = {
+          const trackData: any = {
             ...track,
             url: cdnUrl,
             size: mp3File.size,
@@ -1480,6 +1480,17 @@ export default function App() {
             format: 'mp3',
             mime: 'audio/mpeg'
           };
+
+          // CRITICAL: Delete identity and cache state so it publishes as a distinct, new event.
+          // This prevents it from overwriting the source FLAC version.
+          delete trackData.id;
+          delete trackData.dTag;
+          delete trackData.createdAt;
+          delete trackData.seenEventIds;
+          delete trackData.seenPubkeys;
+          delete trackData.deleted;
+          delete trackData.lastPublishReport;
+          delete trackData.lastUploadReport;
           
           await nostrClient.publishTrack(trackData, userProfile, uploadReport);
         }
