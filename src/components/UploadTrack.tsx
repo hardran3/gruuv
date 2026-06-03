@@ -882,8 +882,47 @@ const UploadTrack = memo(function UploadTrack({
     e.stopPropagation();
     setDragActive(false);
 
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      await processSelectedFiles(Array.from(e.dataTransfer.files));
+    const items = e.dataTransfer.items;
+    if (!items) return;
+
+    const files: File[] = [];
+    const readEntry = async (entry: any): Promise<void> => {
+      if (entry.isFile) {
+        const file = await new Promise<File>((resolve, reject) => entry.file(resolve, reject));
+        files.push(file);
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const readAllEntries = async (): Promise<any[]> => {
+          const allEntries: any[] = [];
+          const readBatch = async (): Promise<void> => {
+            const batch: any[] = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+            if (batch.length > 0) {
+              allEntries.push(...batch);
+              await readBatch();
+            }
+          };
+          await readBatch();
+          return allEntries;
+        };
+        const entries = await readAllEntries();
+        await Promise.all(entries.map(e => readEntry(e)));
+      }
+    };
+
+    const entryPromises: Promise<void>[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.kind === 'file') {
+        const entry = item.webkitGetAsEntry();
+        if (entry) {
+          entryPromises.push(readEntry(entry));
+        }
+      }
+    }
+
+    await Promise.all(entryPromises);
+    if (files.length > 0) {
+      await processSelectedFiles(files);
     }
   };
 
@@ -1150,10 +1189,39 @@ const UploadTrack = memo(function UploadTrack({
 
   const autoFillMetadata = async (index: number) => {
     const item = queue[index];
-    if (!item.title && !item.artist) return;
-    
     setIsAutoFilling(true);
+
     try {
+      // 1. First, check our local database for ANY network track with this hash
+      // This leverages metadata from ANY user who has previously uploaded this file.
+      const sha256Hex = await calculateSHA256(item.file);
+      const allLocalTracks = await getAllTracks();
+      const networkMatch = allLocalTracks.find(t => t.sha256 === sha256Hex);
+
+      if (networkMatch) {
+        console.log(`Found hash match in local DB for "${item.file.name}". Using network metadata.`);
+        const updates: Partial<UploadQueueItem> = {};
+        if (networkMatch.title) updates.title = networkMatch.title;
+        if (networkMatch.artist) updates.artist = networkMatch.artist;
+        if (networkMatch.albumArtist) updates.albumArtist = networkMatch.albumArtist;
+        if (networkMatch.album && networkMatch.album !== 'Single') updates.album = networkMatch.album;
+        if (networkMatch.genre) updates.genre = networkMatch.genre;
+        if (networkMatch.image) updates.coverUrl = networkMatch.image;
+        if (networkMatch.trackNumber) updates.trackNumber = networkMatch.trackNumber;
+        if (networkMatch.discNumber) updates.discNumber = networkMatch.discNumber;
+        if (networkMatch.year) updates.year = networkMatch.year;
+
+        updateItemMetadata(index, updates);
+        setIsAutoFilling(false);
+        return;
+      }
+
+      // 2. Fallback to iTunes API if no hash match found
+      if (!item.title && !item.artist) {
+        setIsAutoFilling(false);
+        return;
+      }
+      
       const searchAlbum = item.album !== 'Single' ? item.album : '';
       const query = encodeURIComponent(`${item.title} ${item.artist} ${searchAlbum}`.trim());
       const res = await fetch(`https://itunes.apple.com/search?term=${query}&entity=song&limit=1`);
@@ -1621,6 +1689,14 @@ const UploadTrack = memo(function UploadTrack({
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12 text-left font-sans">
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        onChange={handleFileChange}
+        accept="audio/*"
+        className="hidden"
+      />
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-2">
         <div className="space-y-1">
           <h2 className="text-3xl font-display font-black text-white tracking-tight uppercase italic">Upload & Publish</h2>
@@ -2070,19 +2146,11 @@ const UploadTrack = memo(function UploadTrack({
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
               className={`h-[400px] border-2 border-dashed rounded-3xl flex flex-col items-center justify-center space-y-6 transition-all cursor-pointer ${
-                dragActive 
-                  ? 'border-orange-500 bg-orange-500/5' 
+                dragActive
+                  ? 'border-orange-500 bg-orange-500/5'
                   : 'border-white/5 bg-[#16161E] hover:border-orange-500/20 hover:bg-[#1C1C26]'
               }`}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                onChange={handleFileChange}
-                accept="audio/*"
-                className="hidden"
-              />
+              >
               <div className="h-20 w-20 rounded-full bg-[#12121A] border border-white/5 flex items-center justify-center text-orange-400 group-hover:scale-110 transition-transform shadow-2xl">
                 <UploadCloud className="w-10 h-10" />
               </div>
