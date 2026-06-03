@@ -503,7 +503,7 @@ const TrackList = memo(function TrackList({
                           )}
                         </button>
                         <span className="text-zinc-500 font-mono text-[10px] text-center flex items-center font-bold group-hover:opacity-0 transition-opacity duration-150 select-none">
-                          {hasMultipleDiscs ? `${track.discNumber || '1'}-` : ''}
+                          {hasMultipleDiscs && track.discNumber && track.discNumber !== '1' && track.discNumber !== '1/1' ? `${track.discNumber.split('/')[0]}-` : ''}
                           {(track.trackNumber || (showAlbumHeaders ? idx + 1 : idx + 1)).toString().padStart(2, '0')}
                         </span>
                       </div>
