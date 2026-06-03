@@ -2065,6 +2065,7 @@ export default function App() {
             activeTasks={activeTasks}
             statusHistory={statusHistory}
             profiles={profiles}
+            tracks={tracks}
           />
         </div>
 

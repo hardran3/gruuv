@@ -36,6 +36,7 @@ interface SidebarProps {
   activeTasks?: ActivityTask[];
   statusHistory?: UserStatus[];
   profiles?: Record<string, NostrProfile>;
+  tracks?: import('../types').Track[];
 }
 
 const Sidebar = memo(function Sidebar({
@@ -50,7 +51,8 @@ const Sidebar = memo(function Sidebar({
   userPubkey,
   activeTasks = [],
   statusHistory = [],
-  profiles = {}
+  profiles = {},
+  tracks = []
 }: SidebarProps) {
   const connectedRelaysCount = relays.filter(r => r.status === 'connected').length;
 
@@ -67,12 +69,26 @@ const Sidebar = memo(function Sidebar({
 
   const [tickerIndex, setTickerIndex] = useState(0);
   
-  // Clean up social feed for the ticker
+  // Clean up social feed for the ticker - Only show "Groove" activity (people listening to known tracks)
   const tickerEvents = useMemo(() => {
     return statusHistory
       .filter(s => s.pubkey !== userPubkey)
+      .filter(status => {
+        const potentialLinks = status.links || (status.link ? [status.link] : []);
+        return tracks.some(t => {
+          return potentialLinks.some(link => {
+            if (link === t.url || link === t.id) return true;
+            if (link.startsWith('36787:')) {
+              const parts = link.split(':');
+              return t.dTag === parts[2] && t.pubkey === parts[1];
+            }
+            if (t.sha256 && link === t.sha256) return true;
+            return false;
+          });
+        });
+      })
       .slice(0, 10);
-  }, [statusHistory, userPubkey]);
+  }, [statusHistory, userPubkey, tracks]);
 
   useEffect(() => {
     if (tickerEvents.length > 1) {
