@@ -1,6 +1,7 @@
 // Web Worker for ID3 Parsing and Magic Fixes calculations
 declare const importScripts: (...urls: string[]) => void;
 declare const jsmediatags: any;
+declare const lamejs: any;
 
 // Helper to decode ID3 Text frames based on encoding byte
 function parseTextFrame(frameData: Uint8Array): string {
@@ -165,6 +166,62 @@ try {
   jsmediatagsLoaded = true;
 } catch (e) {
   // Failed to load jsmediatags from CDN
+}
+
+// Load lamejs in worker
+let lamejsLoaded = false;
+try {
+  importScripts('https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js');
+  lamejsLoaded = true;
+} catch (e) {
+  // Failed to load lamejs
+}
+
+function encodeMp3(leftChannel: Float32Array, rightChannel: Float32Array, sampleRate: number, bitrate: number): ArrayBuffer {
+  if (!lamejsLoaded || typeof lamejs === 'undefined') {
+    throw new Error('lamejs not loaded');
+  }
+
+  const mp3encoder = new lamejs.Mp3Encoder(2, sampleRate, bitrate);
+  const mp3Data: Uint8Array[] = [];
+
+  // Convert Float32 to Int16
+  const leftInt16 = new Int16Array(leftChannel.length);
+  const rightInt16 = new Int16Array(rightChannel.length);
+
+  for (let i = 0; i < leftChannel.length; i++) {
+    // Clamp and scale
+    const l = Math.max(-1, Math.min(1, leftChannel[i]));
+    const r = Math.max(-1, Math.min(1, rightChannel[i]));
+    leftInt16[i] = l < 0 ? l * 0x8000 : l * 0x7FFF;
+    rightInt16[i] = r < 0 ? r * 0x8000 : r * 0x7FFF;
+  }
+
+  const sampleBlockSize = 1152;
+  for (let i = 0; i < leftInt16.length; i += sampleBlockSize) {
+    const leftChunk = leftInt16.subarray(i, i + sampleBlockSize);
+    const rightChunk = rightInt16.subarray(i, i + sampleBlockSize);
+    const mp3buf = mp3encoder.encodeBuffer(leftChunk, rightChunk);
+    if (mp3buf.length > 0) {
+      mp3Data.push(new Uint8Array(mp3buf));
+    }
+  }
+
+  const mp3buf = mp3encoder.flush();
+  if (mp3buf.length > 0) {
+    mp3Data.push(new Uint8Array(mp3buf));
+  }
+
+  // Concatenate chunks
+  const totalLength = mp3Data.reduce((acc, curr) => acc + curr.length, 0);
+  const finalMp3 = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of mp3Data) {
+    finalMp3.set(chunk, offset);
+    offset += chunk.length;
+  }
+
+  return finalMp3.buffer;
 }
 
 async function parseAudioMetadata(file: File): Promise<any> {
@@ -344,6 +401,14 @@ self.onmessage = async (e: MessageEvent) => {
       self.postMessage({ type: 'magicFixesResult', data: result });
     } catch (err: any) {
       self.postMessage({ type: 'magicFixesError', data: { error: err?.message || 'Calculate error' } });
+    }
+  } else if (type === 'encodeMp3') {
+    const { leftChannel, rightChannel, sampleRate, bitrate, id } = data;
+    try {
+      const buffer = encodeMp3(leftChannel, rightChannel, sampleRate, bitrate);
+      (self as any).postMessage({ type: 'encodeMp3Result', data: { id, buffer } }, [buffer]);
+    } catch (err: any) {
+      (self as any).postMessage({ type: 'encodeMp3Error', data: { id, error: err?.message || 'Encoding error' } });
     }
   }
 };

@@ -16,6 +16,7 @@ import {
   Plus, 
   FileAudio,
   Star,
+  Check,
   ChevronRight,
   ChevronLeft,
   ChevronDown,
@@ -35,7 +36,7 @@ import {
   Clock
 } from 'lucide-react';
 import { nostrClient, bytesToHex } from '../utils/nostr';
-import { Track, NostrProfile, PublishReport, UploadReport, UploadQueueItem } from '../types';
+import { Track, NostrProfile, PublishReport, UploadReport, UploadQueueItem, CompanionFile } from '../types';
 import { sha256 } from 'js-sha256';
 import { generateSecretKey } from 'nostr-tools/pure';
 import { saveUploadLog, getUploadLogs, updateUploadLog, cleanupUploadHistory, deleteUploadLog, getAllTracks } from '../utils/db';
@@ -278,37 +279,84 @@ const UploadQueueItemRow = memo(function UploadQueueItemRow({
   onSelect,
   onRemove
 }: UploadQueueItemRowProps) {
+  const isFlac = item.file.name.toLowerCase().endsWith('.flac') || item.file.type === 'audio/flac';
+  const hasCompanion = !!item.companion;
+
   return (
-    <div style={{ height: '60px' }} className="w-full pb-2 animate-fade-in">
+    <div style={{ height: '72px' }} className="w-full pb-2 animate-fade-in">
       <div
         onClick={() => globalStatus === 'idle' && onSelect(idx)}
-        className={`h-[52px] flex items-center px-3 rounded-xl border transition-all cursor-pointer group relative ${
+        className={`h-[64px] flex items-center px-3 rounded-xl border transition-all cursor-pointer group relative ${
           isSelected 
             ? 'bg-orange-500/10 border-orange-500/50' 
             : 'bg-[#20202A] border-white/5 hover:border-white/10'
         }`}
       >
         <div className="flex items-center gap-3 w-full">
-          <div className="w-8 h-8 rounded-lg bg-black/20 flex items-center justify-center shrink-0">
-            {item.status === 'success' ? (
-              <CheckCircle className="w-4 h-4 text-emerald-500" />
-            ) : item.status === 'err' ? (
-              <AlertTriangle className="w-4 h-4 text-rose-500" />
-            ) : item.status !== 'pending' ? (
-              <Loader className="w-4 h-4 text-orange-500 animate-spin" />
+          <div className="w-10 h-10 rounded-lg bg-black/20 border border-white/5 overflow-hidden shrink-0 relative flex items-center justify-center">
+            {item.coverUrl ? (
+              <img src={item.coverUrl} className="w-full h-full object-cover" alt="" />
             ) : (
-              <Music className={`w-4 h-4 ${isSelected ? 'text-orange-400' : 'text-zinc-600'}`} />
+              <Music className={`w-5 h-5 ${isSelected ? 'text-orange-400' : 'text-zinc-700'}`} />
+            )}
+            
+            {/* Status Overlay */}
+            {(item.status !== 'pending' || (item.companion && item.companion.status !== 'pending')) && (
+              <div className={`absolute inset-0 flex items-center justify-center ${
+                item.status === 'success' ? 'bg-black/20' : 'bg-black/40'
+              }`}>
+                {(item.status === 'err' || item.companion?.status === 'err') ? (
+                  <AlertTriangle className="w-5 h-5 text-rose-500 shadow-sm" />
+                ) : 
+                ((item.status === 'hashing' || item.status === 'uploading' || item.status === 'publishing') || 
+                 (item.companion && (item.companion.status === 'hashing' || item.companion.status === 'uploading' || item.companion.status === 'publishing'))) ? (
+                  <Loader className="w-5 h-5 text-orange-500 animate-spin shadow-sm" />
+                ) : 
+                (item.status === 'success' && (!item.companion || item.companion.status === 'success')) ? (
+                  <CheckCircle className="w-5 h-5 text-emerald-500 shadow-sm" />
+                ) : null}
+              </div>
             )}
           </div>
-          <div className="truncate flex-1 text-left">
-            <p className="text-xs font-bold text-zinc-100 truncate">{item.title || item.file.name}</p>
-            <p className="text-[10px] text-zinc-500 font-mono mt-0.5 truncate">{item.artist}</p>
+          <div className="flex-1 text-left min-w-0 py-1">
+            <p className="text-xs font-bold text-zinc-100 truncate leading-tight">{item.title || item.file.name}</p>
+            <p className="text-[10px] text-zinc-500 font-mono truncate leading-tight mt-0.5">{item.artist}</p>
+            <div className="flex items-center gap-2 mt-1">
+              <div className="flex gap-1 shrink-0">
+                {isFlac && (
+                  <span className="text-[7px] font-black px-1 rounded bg-orange-500/10 text-orange-500 border border-orange-500/20 flex items-center gap-0.5">
+                    FLAC
+                    {(item.message === 'Reused file' || item.message === 'Already in library' || item.status === 'success') && (
+                      <Check className="w-2 h-2" />
+                    )}
+                  </span>
+                )}
+                {hasCompanion && (
+                  <span className={`text-[7px] font-black px-1 rounded bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex items-center gap-0.5 ${item.companion?.status === 'encoding' ? 'animate-pulse' : ''}`}>
+                    MP3
+                    {(item.companion?.message === 'Reused' || item.companion?.message === 'Already in library' || item.companion?.status === 'success') && (
+                      <Check className="w-2 h-2" />
+                    )}
+                  </span>
+                )}
+              </div>
+              
+              {(item.message || item.companion?.message) && (
+                <div className="flex gap-1">
+                  {item.message && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[8px] font-black uppercase tracking-wider shrink-0">
+                      {item.message === 'Already in library' ? 'In Library' : 'Reused'}
+                    </span>
+                  )}
+                  {item.companion?.message && item.companion.message !== item.message && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[8px] font-black uppercase tracking-wider shrink-0">
+                      MP3: {item.companion.message === 'Already in library' ? 'In Library' : 'Reused'}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-          {item.message && (
-            <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[9px] font-black uppercase tracking-wider shrink-0">
-              {item.message === 'Already in library' ? 'In Library' : 'Reused'}
-            </span>
-          )}
           {globalStatus === 'idle' && (
             <button
               onClick={(e) => { e.stopPropagation(); onRemove(idx); }}
@@ -318,9 +366,22 @@ const UploadQueueItemRow = memo(function UploadQueueItemRow({
             </button>
           )}
         </div>
-        {item.status === 'uploading' && (
-          <div className="absolute bottom-0 left-0 h-0.5 bg-orange-500 transition-all duration-300" style={{ width: `${item.progress}%` }} />
-        )}
+        
+        {/* Dual Progress Bars - Pinned to bottom, extremely thin */}
+        <div className="absolute bottom-0 left-0 right-0 flex flex-col gap-[1px]">
+          {(item.status === 'uploading' || item.status === 'hashing') && (
+            <div 
+              className={`h-[1px] transition-all duration-300 ${item.status === 'hashing' ? 'bg-emerald-500/50' : 'bg-orange-500'}`} 
+              style={{ width: `${item.progress || 0}%` }} 
+            />
+          )}
+          {item.companion && (item.companion.status === 'uploading' || item.companion.status === 'hashing' || item.companion.status === 'encoding') && (
+            <div 
+              className={`h-[1px] transition-all duration-300 ${item.companion.status === 'encoding' ? 'bg-amber-500/50' : item.companion.status === 'hashing' ? 'bg-emerald-500/50' : 'bg-orange-500'}`} 
+              style={{ width: `${item.companion.progress || 0}%` }} 
+            />
+          )}
+        </div>
       </div>
     </div>
   );
@@ -401,6 +462,133 @@ const UploadTrack = memo(function UploadTrack({
       worker.postMessage({ type: 'parseMetadata', data: { file, id } });
     });
   }, []);
+
+  const encodeCompanionMp3 = useCallback(async (item: UploadQueueItem, bitrate: number) => {
+    const worker = workerRef.current;
+    if (!worker) return;
+
+    try {
+      // 1. Decode FLAC to AudioBuffer using native AudioContext (extremely fast)
+      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const arrayBuffer = await item.file.arrayBuffer();
+      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+      
+      const sampleRate = audioBuffer.sampleRate;
+      const leftChannel = audioBuffer.getChannelData(0);
+      const rightChannel = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : new Float32Array(leftChannel.length);
+
+      // 2. Send to worker for conversion and encoding
+      return new Promise<void>((resolve, reject) => {
+        const handleMessage = (e: MessageEvent) => {
+          const { type, data } = e.data;
+          if (type === 'encodeMp3Result' && data.id === item.id) {
+            worker.removeEventListener('message', handleMessage);
+            const mp3Blob = new Blob([data.buffer], { type: 'audio/mpeg' });
+            const mp3File = new File([mp3Blob], item.file.name.replace(/\.[^/.]+$/, "") + ".mp3", { type: 'audio/mpeg' });
+            
+            // Immediate Deduplication Check for the newly encoded MP3
+            const runMp3Dedup = async () => {
+              try {
+                const sha256Hex = await calculateSHA256(mp3File);
+                const allLocalTracks = await getAllTracks();
+                const existingTrack = allLocalTracks.find(
+                  t => t.sha256 === sha256Hex && !t.deleted && t.pubkey === userProfile?.pubkey
+                );
+
+                if (existingTrack) {
+                  setQueue(prev => prev.map(q => q.id === item.id ? {
+                    ...q,
+                    companion: {
+                      ...q.companion!,
+                      file: mp3File,
+                      status: 'success',
+                      message: 'Already in library',
+                      progress: 100
+                    }
+                  } : q));
+                  return;
+                }
+
+                // Check Blossom
+                const cleanServerUrl = activeBlossomServer.replace(/\/+$/, '');
+                const fileUrl = `${cleanServerUrl}/${sha256Hex}`;
+                try {
+                  const checkRes = await fetch(fileUrl, { method: 'HEAD' });
+                  if (checkRes.ok) {
+                    setQueue(prev => prev.map(q => q.id === item.id ? {
+                      ...q,
+                      companion: {
+                        ...q.companion!,
+                        file: mp3File,
+                        status: 'pending',
+                        message: 'Reused',
+                        progress: 100
+                      }
+                    } : q));
+                    return;
+                  }
+                } catch (_) {}
+
+                // Default: Just encoded, ready to upload
+                setQueue(prev => prev.map(q => q.id === item.id ? {
+                  ...q,
+                  companion: {
+                    ...q.companion!,
+                    file: mp3File,
+                    status: 'pending',
+                    progress: 0
+                  }
+                } : q));
+              } catch (err) {
+                console.warn('MP3 dedup check failed:', err);
+              }
+            };
+
+            runMp3Dedup();
+            resolve();
+          } else if (type === 'encodeMp3Error' && data.id === item.id) {
+            worker.removeEventListener('message', handleMessage);
+            setQueue(prev => prev.map(q => q.id === item.id ? {
+              ...q,
+              companion: {
+                ...q.companion!,
+                status: 'err',
+                error: data.error
+              }
+            } : q));
+            reject(new Error(data.error));
+          }
+        };
+
+        worker.addEventListener('message', handleMessage);
+        
+        // Transfer buffers to avoid cloning overhead
+        const lBuffer = leftChannel.buffer.slice(0);
+        const rBuffer = rightChannel.buffer.slice(0);
+        
+        worker.postMessage({
+          type: 'encodeMp3',
+          data: {
+            id: item.id,
+            leftChannel: new Float32Array(lBuffer),
+            rightChannel: new Float32Array(rBuffer),
+            sampleRate,
+            bitrate
+          }
+        }, [lBuffer, rBuffer]);
+      });
+    } catch (err: any) {
+      console.error('Failed to encode companion MP3:', err);
+      setQueue(prev => prev.map(q => q.id === item.id ? {
+        ...q,
+        companion: {
+          ...q.companion!,
+          status: 'err',
+          error: err?.message || 'Encoding failed'
+        }
+      } : q));
+    }
+  }, [setQueue]);
 
   const queueRef = useRef(queue);
   const ingestionSessionIdRef = useRef(0);
@@ -789,6 +977,19 @@ const UploadTrack = memo(function UploadTrack({
           item.trackNumber = parsedTrackNumber;
         }
 
+        // Detect if we should generate an MP3 companion for this FLAC
+        const isFlac = file.name.toLowerCase().endsWith('.flac') || file.type === 'audio/flac';
+        const settings = nostrClient.getSettings();
+        const autoMp3Bitrate = settings.audioSettings?.autoMp3Bitrate;
+
+        if (isFlac && autoMp3Bitrate && autoMp3Bitrate !== 'off') {
+          item.companion = {
+            id: `companion-${item.id}`,
+            status: 'encoding',
+            progress: 0
+          };
+        }
+
         batchItems.push(item);
       }
 
@@ -804,6 +1005,17 @@ const UploadTrack = memo(function UploadTrack({
         }
         return updated;
       });
+
+      // Trigger encoding (async, non-blocking) for FLACs in this batch
+      const settings = nostrClient.getSettings();
+      const autoMp3Bitrate = settings.audioSettings?.autoMp3Bitrate;
+      if (autoMp3Bitrate && autoMp3Bitrate !== 'off') {
+        batchItems.forEach(item => {
+          if (item.companion) {
+            encodeCompanionMp3(item, Number(autoMp3Bitrate));
+          }
+        });
+      }
 
       // Yield to the UI between batches so the page stays responsive
       if (batchStart + BATCH_SIZE < audioFiles.length) {
@@ -919,6 +1131,19 @@ const UploadTrack = memo(function UploadTrack({
       }
       return item;
     }));
+  };
+
+  const updateCompanionMetadata = (index: number, updates: Partial<CompanionFile>) => {
+    setQueue(prev => {
+      const updated = [...prev];
+      if (updated[index].companion) {
+        updated[index] = { 
+          ...updated[index], 
+          companion: { ...updated[index].companion!, ...updates } 
+        };
+      }
+      return updated;
+    });
   };
 
 
@@ -1037,166 +1262,161 @@ const UploadTrack = memo(function UploadTrack({
     const allLocalTracks = await getAllTracks();
 
     for (let i = 0; i < queue.length; i++) {
-      const item = queue[i];
-      if (item.status === 'success') continue;
+      let item = queue[i];
+      if (item.status === 'success' && (!item.companion || item.companion.status === 'success')) continue;
 
       const logId = `log-${item.id}-${Date.now()}`;
+      const cleanServerUrl = activeBlossomServer.replace(/\/+$/, '');
+      let finalCoverUrl = item.coverUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60';
 
       try {
-        // 1. Hash
-        updateItemMetadata(i, { status: 'hashing' });
-        await new Promise(resolve => setTimeout(resolve, 15)); // Yield to paint "hashing" state
-        const sha256Hex = await calculateSHA256(item.file);
-        await new Promise(resolve => setTimeout(resolve, 10)); // Yield to let browser breathe
+        // --- PRIMARY FILE BLOCK ---
+        if (item.status !== 'success') {
+          // 1. Hash
+          updateItemMetadata(i, { status: 'hashing' });
+          await new Promise(resolve => setTimeout(resolve, 15)); // Yield to paint "hashing" state
+          const sha256Hex = await calculateSHA256(item.file);
+          await new Promise(resolve => setTimeout(resolve, 10)); // Yield to let browser breathe
 
-        // Check if track with this hash already exists in our library
-        const existingTrack = allLocalTracks.find(
-          t => t.sha256 === sha256Hex && !t.deleted && t.pubkey === userProfile.pubkey
-        );
+          // Check if track with this hash already exists in our library
+          const existingTrack = allLocalTracks.find(
+            t => t.sha256 === sha256Hex && !t.deleted && t.pubkey === userProfile.pubkey
+          );
 
-        if (existingTrack) {
-          updateItemMetadata(i, { 
-            status: 'success', 
-            progress: 100, 
-            message: 'Already in library',
-            resultTrack: existingTrack 
-          });
-          onUploadSuccess(existingTrack);
-          // Add a small delay between tracks if more are in queue
-          if (i < queue.length - 1) {
-            await nostrClient.sleep(350);
-          }
-          continue;
-        }
+          if (existingTrack) {
+            updateItemMetadata(i, { 
+              status: 'success', 
+              progress: 100, 
+              message: 'Already in library',
+              resultTrack: existingTrack 
+            });
+            onUploadSuccess(existingTrack);
+            finalCoverUrl = existingTrack.image || finalCoverUrl;
+          } else {
+            // 2. Upload (with check if already exists on Blossom server)
+            updateItemMetadata(i, { status: 'uploading', progress: 0 });
+            
+            const fileUrl = `${cleanServerUrl}/${sha256Hex}`;
+            
+            let fileCdnUrl = '';
+            let uploadReport: UploadReport | undefined;
+            let existsOnBlossom = false;
 
-        // 2. Upload (with check if already exists on Blossom server)
-        updateItemMetadata(i, { status: 'uploading', progress: 0 });
-        
-        const blossomServer = activeBlossomServer;
-        const cleanServerUrl = blossomServer.replace(/\/+$/, '');
-        const fileUrl = `${cleanServerUrl}/${sha256Hex}`;
-        
-        let fileCdnUrl = '';
-        let uploadReport: UploadReport | undefined;
-        let existsOnBlossom = false;
-
-        try {
-          const checkRes = await fetch(fileUrl, { method: 'HEAD' });
-          if (checkRes.ok) {
-            existsOnBlossom = true;
-            fileCdnUrl = fileUrl;
-            uploadReport = {
-              url: fileUrl,
-              server: cleanServerUrl,
-              sha256: sha256Hex
-            };
-            console.log(`File ${sha256Hex} already exists on Blossom server, skipping upload.`);
-            updateItemMetadata(i, { progress: 100, message: 'Reused file' });
-          }
-        } catch (checkErr) {
-          console.warn('Blossom HEAD check failed, proceeding to upload:', checkErr);
-        }
-
-        if (!existsOnBlossom) {
-          const report = await nostrClient.uploadToBlossom(item.file, sha256Hex, (p) => {
-            updateItemMetadata(i, { progress: p });
-          }, batchTempKey);
-          fileCdnUrl = report.url;
-          uploadReport = report;
-        }
-
-        // 3. Cover Art
-        let finalCoverUrl = item.coverUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60';
-        if (item.coverUrl && item.coverUrl.startsWith('blob:')) {
-          try {
-            const artRes = await fetch(item.coverUrl);
-            const artBlob = await artRes.blob();
-            if (artBlob && artBlob.size > 0) {
-              const ext = artBlob.type === 'image/png' ? 'png' : 'jpg';
-              const artFile = new File([artBlob], `cover_${sha256Hex.slice(0, 10)}.${ext}`, { type: artBlob.type });
-              const artSha256 = await calculateSHA256(artFile);
-              
-              // Check if cover art already exists on Blossom server
-              const coverCheckUrl = `${cleanServerUrl}/${artSha256}`;
-              let coverExists = false;
-              try {
-                const coverCheckRes = await fetch(coverCheckUrl, { method: 'HEAD' });
-                if (coverCheckRes.ok) {
-                  coverExists = true;
-                  finalCoverUrl = coverCheckUrl;
-                  console.log(`Cover art ${artSha256} already exists on Blossom server, skipping upload.`);
-                }
-              } catch (coverCheckErr) {
-                console.warn('Cover Blossom HEAD check failed:', coverCheckErr);
+            try {
+              const checkRes = await fetch(fileUrl, { method: 'HEAD' });
+              if (checkRes.ok) {
+                existsOnBlossom = true;
+                fileCdnUrl = fileUrl;
+                uploadReport = {
+                  url: fileUrl,
+                  server: cleanServerUrl,
+                  sha256: sha256Hex
+                };
+                console.log(`File ${sha256Hex} already exists on Blossom server, skipping upload.`);
+                updateItemMetadata(i, { progress: 100, message: 'Reused file' });
               }
+            } catch (checkErr) {
+              console.warn('Blossom HEAD check failed, proceeding to upload:', checkErr);
+            }
 
-              if (!coverExists) {
-                const coverReport = await nostrClient.uploadToBlossom(artFile, artSha256, undefined, batchTempKey);
-                if (coverReport.url) finalCoverUrl = coverReport.url;
+            if (!existsOnBlossom) {
+              const report = await nostrClient.uploadToBlossom(item.file, sha256Hex, (p) => {
+                updateItemMetadata(i, { progress: p });
+              }, batchTempKey);
+              fileCdnUrl = report.url;
+              uploadReport = report;
+            }
+
+            // 3. Cover Art
+            if (item.coverUrl && item.coverUrl.startsWith('blob:')) {
+              try {
+                const artRes = await fetch(item.coverUrl);
+                const artBlob = await artRes.blob();
+                if (artBlob && artBlob.size > 0) {
+                  const ext = artBlob.type === 'image/png' ? 'png' : 'jpg';
+                  const artFile = new File([artBlob], `cover_${sha256Hex.slice(0, 10)}.${ext}`, { type: artBlob.type });
+                  const artSha256 = await calculateSHA256(artFile);
+                  
+                  // Check if cover art already exists on Blossom server
+                  const coverCheckUrl = `${cleanServerUrl}/${artSha256}`;
+                  let coverExists = false;
+                  try {
+                    const coverCheckRes = await fetch(coverCheckUrl, { method: 'HEAD' });
+                    if (coverCheckRes.ok) {
+                      coverExists = true;
+                      finalCoverUrl = coverCheckUrl;
+                      console.log(`Cover art ${artSha256} already exists on Blossom server, skipping upload.`);
+                    }
+                  } catch (coverCheckErr) {
+                    console.warn('Cover Blossom HEAD check failed:', coverCheckErr);
+                  }
+
+                  if (!coverExists) {
+                    const coverReport = await nostrClient.uploadToBlossom(artFile, artSha256, undefined, batchTempKey);
+                    if (coverReport.url) finalCoverUrl = coverReport.url;
+                  }
+                }
+              } catch (e) {
+                console.warn('Cover upload failed', e);
               }
             }
-          } catch (e) {
-            console.warn('Cover upload failed', e);
+
+            const calcBitrate = item.duration > 0 ? Math.round(((item.tagSize ? item.file.size - item.tagSize : item.file.size) * 8) / (item.duration * 1000)) : 0;
+            
+            const finalDiscNumber = (item.discNumber === '1' || item.discNumber === '1/1') ? '' : item.discNumber.split('/')[0];
+
+            const trackData = {
+              title: item.title,
+              artist: item.artist,
+              albumArtist: item.albumArtist,
+              album: item.album,
+              url: fileCdnUrl,
+              duration: item.duration,
+              size: item.file.size,
+              bitrate: `${calcBitrate}kbps`,
+              sha256: sha256Hex,
+              image: finalCoverUrl,
+              genre: item.genre,
+              trackNumber: item.trackNumber,
+              discNumber: finalDiscNumber,
+              year: item.year,
+              mime: item.file.type,
+              format: item.file.name.includes('.') ? item.file.name.split('.').pop()?.toLowerCase() : item.file.type.split('/').pop()?.toLowerCase()
+            };
+
+            // Save PENDING log to DB
+            await saveUploadLog({
+              id: logId,
+              trackData,
+              uploadReport,
+              status: 'pending',
+              createdAt: Math.floor(Date.now() / 1000)
+            });
+            loadHistory();
+
+            // 4. Publish
+            updateItemMetadata(i, { status: 'publishing' });
+            const finalTrack = await nostrClient.publishTrack(
+              trackData,
+              userProfile,
+              uploadReport,
+              batchTempKey
+            );
+
+            // Check if publication was actually confirmed by at least one relay
+            const isConfirmed = finalTrack.lastPublishReport?.results.some(r => r.status === 'ok');
+            
+            await updateUploadLog(logId, { 
+              status: isConfirmed ? 'success' : 'failed',
+              publishReport: finalTrack.lastPublishReport,
+              error: isConfirmed ? undefined : 'No relays acknowledged the event.'
+            });
+
+            updateItemMetadata(i, { status: 'success', resultTrack: finalTrack });
+            onUploadSuccess(finalTrack);
           }
-        }
-
-        const calcBitrate = item.duration > 0 ? Math.round(((item.tagSize ? item.file.size - item.tagSize : item.file.size) * 8) / (item.duration * 1000)) : 0;
-        
-        const finalDiscNumber = (item.discNumber === '1' || item.discNumber === '1/1') ? '' : item.discNumber.split('/')[0];
-
-        const trackData = {
-          title: item.title,
-          artist: item.artist,
-          albumArtist: item.albumArtist,
-          album: item.album,
-          url: fileCdnUrl,
-          duration: item.duration,
-          size: item.file.size,
-          bitrate: `${calcBitrate}kbps`,
-          sha256: sha256Hex,
-          image: finalCoverUrl,
-          genre: item.genre,
-          trackNumber: item.trackNumber,
-          discNumber: finalDiscNumber,
-          year: item.year,
-          mime: item.file.type,
-          format: item.file.name.includes('.') ? item.file.name.split('.').pop()?.toLowerCase() : item.file.type.split('/').pop()?.toLowerCase()
-        };
-
-        // Save PENDING log to DB
-        await saveUploadLog({
-          id: logId,
-          trackData,
-          uploadReport,
-          status: 'pending',
-          createdAt: Math.floor(Date.now() / 1000)
-        });
-        loadHistory();
-
-        // 4. Publish
-        updateItemMetadata(i, { status: 'publishing' });
-        const finalTrack = await nostrClient.publishTrack(
-          trackData,
-          userProfile,
-          uploadReport,
-          batchTempKey
-        );
-
-        // Check if publication was actually confirmed by at least one relay
-        const isConfirmed = finalTrack.lastPublishReport?.results.some(r => r.status === 'ok');
-        
-        await updateUploadLog(logId, { 
-          status: isConfirmed ? 'success' : 'failed',
-          publishReport: finalTrack.lastPublishReport,
-          error: isConfirmed ? undefined : 'No relays acknowledged the event.'
-        });
-
-        updateItemMetadata(i, { status: 'success', resultTrack: finalTrack });
-        onUploadSuccess(finalTrack);
-
-        // Add a small delay between tracks if more are in queue
-        if (i < queue.length - 1) {
-          await nostrClient.sleep(350);
+        } else if (item.resultTrack && item.resultTrack.image) {
+          finalCoverUrl = item.resultTrack.image;
         }
       } catch (err: any) {
         console.error('Upload failed for', item.file.name, err);
@@ -1206,9 +1426,137 @@ const UploadTrack = memo(function UploadTrack({
         try {
           await updateUploadLog(logId, { status: 'failed', error: err?.message || 'Upload failed' });
         } catch (_) {}
-      } finally {
-        loadHistory();
       }
+
+      // --- COMPANION FILE BLOCK ---
+      if (item.companion) {
+        // Wait for encoding to finish if still in progress
+        let currentItem = queueRef.current[i];
+        while (currentItem.companion?.status === 'encoding') {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          currentItem = queueRef.current[i];
+        }
+
+        if (currentItem.companion?.file && currentItem.companion.status !== 'success') {
+          const companionFile = currentItem.companion.file;
+          const companionLogId = `log-companion-${item.id}-${Date.now()}`;
+          
+          try {
+            // 1. Hash (Companion)
+            updateCompanionMetadata(i, { status: 'hashing' });
+            await new Promise(resolve => setTimeout(resolve, 15));
+            const sha256HexComp = await calculateSHA256(companionFile);
+            await new Promise(resolve => setTimeout(resolve, 10));
+
+            // Check if track with this hash already exists in our library
+            const existingCompTrack = allLocalTracks.find(
+              t => t.sha256 === sha256HexComp && !t.deleted && t.pubkey === userProfile.pubkey
+            );
+
+            if (existingCompTrack) {
+              updateCompanionMetadata(i, { 
+                status: 'success', 
+                progress: 100, 
+                message: 'Already in library'
+              });
+              onUploadSuccess(existingCompTrack);
+            } else {
+              // 2. Upload (Companion)
+              updateCompanionMetadata(i, { status: 'uploading', progress: 0 });
+              const compFileUrl = `${cleanServerUrl}/${sha256HexComp}`;
+              
+              let compCdnUrl = '';
+              let compUploadReport: UploadReport | undefined;
+              let existsOnBlossomComp = false;
+
+              try {
+                const checkRes = await fetch(compFileUrl, { method: 'HEAD' });
+                if (checkRes.ok) {
+                  existsOnBlossomComp = true;
+                  compCdnUrl = compFileUrl;
+                  compUploadReport = {
+                    url: compFileUrl,
+                    server: cleanServerUrl,
+                    sha256: sha256HexComp
+                  };
+                  updateCompanionMetadata(i, { progress: 100, message: 'Reused' });
+                }
+              } catch (_) {}
+
+              if (!existsOnBlossomComp) {
+                const report = await nostrClient.uploadToBlossom(companionFile, sha256HexComp, (p) => {
+                  updateCompanionMetadata(i, { progress: p });
+                }, batchTempKey);
+                compCdnUrl = report.url;
+                compUploadReport = report;
+              }
+
+              // 3. Cover Art (Reuse finalCoverUrl from primary block)
+
+              const calcBitrateComp = item.duration > 0 ? Math.round((companionFile.size * 8) / (item.duration * 1000)) : 0;
+              const finalDiscNumberComp = (item.discNumber === '1' || item.discNumber === '1/1') ? '' : item.discNumber.split('/')[0];
+
+              const trackDataComp = {
+                title: item.title,
+                artist: item.artist,
+                albumArtist: item.albumArtist,
+                album: item.album,
+                url: compCdnUrl,
+                duration: item.duration,
+                size: companionFile.size,
+                bitrate: `${calcBitrateComp}kbps`,
+                sha256: sha256HexComp,
+                image: finalCoverUrl,
+                genre: item.genre,
+                trackNumber: item.trackNumber,
+                discNumber: finalDiscNumberComp,
+                year: item.year,
+                mime: companionFile.type,
+                format: 'mp3'
+              };
+
+              // Save PENDING log to DB
+              await saveUploadLog({
+                id: companionLogId,
+                trackData: trackDataComp,
+                uploadReport: compUploadReport,
+                status: 'pending',
+                createdAt: Math.floor(Date.now() / 1000)
+              });
+              loadHistory();
+
+              // 4. Publish (Companion)
+              updateCompanionMetadata(i, { status: 'publishing' });
+              const finalTrackComp = await nostrClient.publishTrack(
+                trackDataComp,
+                userProfile,
+                compUploadReport,
+                batchTempKey
+              );
+
+              const isConfirmedComp = finalTrackComp.lastPublishReport?.results.some(r => r.status === 'ok');
+              
+              await updateUploadLog(companionLogId, { 
+                status: isConfirmedComp ? 'success' : 'failed',
+                publishReport: finalTrackComp.lastPublishReport,
+                error: isConfirmedComp ? undefined : 'No relays acknowledged.'
+              });
+
+              updateCompanionMetadata(i, { status: 'success' });
+              onUploadSuccess(finalTrackComp);
+            }
+          } catch (errComp: any) {
+            console.error('Companion upload failed', errComp);
+            updateCompanionMetadata(i, { status: 'err', error: errComp?.message || 'Upload failed' });
+          }
+        }
+      }
+
+      // Add a small delay between tracks if more are in queue
+      if (i < queue.length - 1) {
+        await nostrClient.sleep(350);
+      }
+      loadHistory();
     }
 
     setGlobalStatus('success');

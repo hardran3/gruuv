@@ -129,6 +129,7 @@ export type AudioQualityMode = 'mobile' | 'normal' | 'high';
 
 export interface AudioSettings {
   qualityMode: AudioQualityMode;
+  autoMp3Bitrate?: 'off' | 192 | 256 | 320;
 }
 
 export interface ConnectionSettings {
@@ -141,9 +142,19 @@ export interface ConnectionSettings {
   audioSettings?: AudioSettings;
 }
 
+export interface CompanionFile {
+  id: string;
+  file?: File;
+  status: 'pending' | 'encoding' | 'hashing' | 'uploading' | 'publishing' | 'success' | 'err';
+  progress: number;
+  error?: string;
+  message?: string;
+}
+
 export interface UploadQueueItem {
   id: string;
   file: File;
+  companion?: CompanionFile;
   title: string;
   artist: string;
   albumArtist?: string;

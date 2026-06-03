@@ -204,6 +204,36 @@ const Settings = memo(function Settings({
                 </div>
               </div>
 
+              {/* MP3 Companion Encoding */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2 border-t border-white/5 pt-4">
+                <div className="space-y-1">
+                  <p className="text-xs font-bold text-zinc-200">Auto-MP3 Companion</p>
+                  <p className="text-[10px] text-zinc-500 max-w-md">Automatically encode and upload an MP3 version when uploading FLAC files.</p>
+                </div>
+                <div className="flex bg-[#12121A] p-1 rounded-lg border border-white/5 self-start sm:self-auto shrink-0">
+                  {(['off', 192, 256, 320] as const).map((bitrate) => (
+                    <button
+                      key={bitrate}
+                      onClick={() => onSaveConnectionSettings({ 
+                        ...connectionSettings, 
+                        audioSettings: { 
+                          qualityMode: connectionSettings.audioSettings?.qualityMode || 'normal',
+                          ...connectionSettings.audioSettings, 
+                          autoMp3Bitrate: bitrate 
+                        } 
+                      })}
+                      className={`px-3 py-1.5 rounded-md text-[9px] font-black uppercase transition-all cursor-pointer border-none ${
+                        (connectionSettings.audioSettings?.autoMp3Bitrate || 'off') === bitrate 
+                          ? 'bg-orange-500 text-white shadow-md' 
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      {bitrate === 'off' ? 'Off' : `${bitrate}k`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Caching Mode */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2 border-t border-white/5 pt-4">
                 <div className="space-y-1">
