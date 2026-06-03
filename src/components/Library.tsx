@@ -75,6 +75,7 @@ interface LibraryProps {
   onPinTrack?: (track: Track) => void;
   onPinAlbum?: (title: string, artist: string) => void;
   onPinArtist?: (artist: string) => void;
+  libraryPresence?: Set<string>;
 }
 
 type LibraryTab = 'profile' | 'artists' | 'albums' | 'tracks' | 'playlists';
@@ -125,7 +126,8 @@ const LibraryView = memo(function LibraryView({
   localMusicalProfile,
   onPinTrack,
   onPinAlbum,
-  onPinArtist
+  onPinArtist,
+  libraryPresence
 }: LibraryProps) {
   const [activeTab, setActiveTab] = useState<LibraryTab>('profile');
   const [previousTab, setPreviousTab] = useState<LibraryTab | null>(null);
@@ -765,6 +767,7 @@ const LibraryView = memo(function LibraryView({
                     onPinTrack={onPinTrack}
                     musicalProfile={localMusicalProfile}
                     isOtherUser={isOtherUser}
+                    libraryPresence={libraryPresence}
                   />
                   <div ref={sentinelRef} className="h-4 w-full" />
                 </div>
@@ -865,6 +868,7 @@ const LibraryView = memo(function LibraryView({
                           isOtherUser={isOtherUser}
                           onPinAlbum={onPinAlbum}
                           isPinned={true}
+                          libraryPresence={libraryPresence}
                         />
                       ))}
                     </div>
@@ -904,8 +908,9 @@ const LibraryView = memo(function LibraryView({
                         onBroadcastTrack={onBroadcastTrack}
                         onBroadcastAlbum={onBroadcastAlbum}
                         onPinTrack={onPinTrack}
-                        musicalProfile={localMusicalProfile}
-                      />
+                        musicalProfile={localMusicalProfile || musicalProfile}
+                        libraryPresence={libraryPresence}
+                        />
                     </div>
                   </div>
                 )}
@@ -1039,6 +1044,7 @@ const LibraryView = memo(function LibraryView({
                     isOtherUser={isOtherUser}
                     onPinAlbum={onPinAlbum}
                     isPinned={localMusicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)}
+                    libraryPresence={libraryPresence}
                   />
                 ))}
               </div>

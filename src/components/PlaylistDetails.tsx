@@ -37,6 +37,7 @@ interface PlaylistDetailsProps {
   audioSettings?: AudioSettings;
   onPinTrack?: (track: Track) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
+  libraryPresence?: Set<string>;
 }
 
 const PlaylistDetails = memo(function PlaylistDetails({
@@ -67,7 +68,8 @@ const PlaylistDetails = memo(function PlaylistDetails({
   userPubkey,
   audioSettings,
   onPinTrack,
-  musicalProfile
+  musicalProfile,
+  libraryPresence
 }: PlaylistDetailsProps) {
   // Map string trackIds to actual full Track objects
   const playlistTracks = playlist.trackIds
@@ -268,6 +270,7 @@ const PlaylistDetails = memo(function PlaylistDetails({
             audioSettings={audioSettings}
             onPinTrack={onPinTrack}
             musicalProfile={musicalProfile}
+            libraryPresence={libraryPresence}
           />
         )}
       </div>

@@ -8,7 +8,6 @@ import { Track, Playlist, NostrProfile } from '../types';
 // A simple IndexedDB utility to store local audio tracks and cover assets
 const DB_NAME = 'GrooveNostrDB';
 const DB_VERSION = 5;
-const STORE_NAME = 'trackFiles';
 const HISTORY_STORE = 'uploadHistory';
 const TRACKS_STORE = 'tracks';
 const PLAYLISTS_STORE = 'playlists';
@@ -20,9 +19,6 @@ function getDB(): Promise<IDBDatabase> {
 
     request.onupgradeneeded = (event) => {
       const db = (event.target as IDBOpenDBRequest).result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
-      }
       if (!db.objectStoreNames.contains(HISTORY_STORE)) {
         db.createObjectStore(HISTORY_STORE, { keyPath: 'id' });
       }
@@ -319,42 +315,6 @@ export async function clearMetadataCache(): Promise<void> {
     transaction.objectStore(PLAYLISTS_STORE).clear();
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
-  });
-}
-
-export async function saveTrackFile(id: string, file: Blob): Promise<void> {
-  const db = await getDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.put(file, id);
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
-  });
-}
-
-export async function getTrackFile(id: string): Promise<Blob | null> {
-  const db = await getDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readonly');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.get(id);
-
-    request.onsuccess = () => resolve(request.result || null);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-export async function deleteTrackFile(id: string): Promise<void> {
-  const db = await getDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.delete(id);
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
   });
 }
 

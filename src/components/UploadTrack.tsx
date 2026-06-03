@@ -402,8 +402,6 @@ const UploadTrack = memo(function UploadTrack({
     });
   }, []);
 
-  console.log("UploadTrack Rendered! Queue length:", queue.length, "Selected index:", selectedIndex);
-
   const queueRef = useRef(queue);
   const ingestionSessionIdRef = useRef(0);
   useEffect(() => {

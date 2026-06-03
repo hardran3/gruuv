@@ -2882,29 +2882,6 @@ class NostrBlossomManager {
     return null;
   }
 
-  // Fetch older tracks using pagination (until timestamp)
-  public fetchOlderTracks(until: number, limit: number = 100) {
-    console.log(`Requesting tracks older than ${new Date(until * 1000).toISOString()}`);
-    const paginationSub = [
-      'REQ',
-      `gruuv_history_${until}`,
-      {
-        kinds: [36787, 1063],
-        '#t': ['gruuv', 'grooveblossom'],
-        until: until - 1,
-        limit
-      }
-    ];
-
-    this.wsClients.forEach(ws => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.send(JSON.stringify(paginationSub));
-        } catch (_) {}
-      }
-    });
-  }
-
   // Fetch older tracks for a specific author
   public fetchOlderUserTracks(pubkey: string, until: number, limit: number = 100) {
     console.log(`Requesting user tracks older than ${new Date(until * 1000).toISOString()}`);

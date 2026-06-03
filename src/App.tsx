@@ -26,7 +26,7 @@ import EditPlaylistModal from './components/EditPlaylistModal';
 import IdentityModal from './components/IdentityModal';
 import OnboardingModal from './components/OnboardingModal';
 import { nostrClient } from './utils/nostr';
-import { getTrackFile, saveTrack, savePlaylist, deletePlaylist, getAllTracks, getAllPlaylists, saveProfile, saveProfilesBatch, getAllProfiles, saveTracksBatch, savePlaylistsBatch } from './utils/db';
+import { saveTrack, savePlaylist, deletePlaylist, getAllTracks, getAllPlaylists, saveProfile, saveProfilesBatch, getAllProfiles, saveTracksBatch, savePlaylistsBatch } from './utils/db';
 import { groupTracksIntoAlbums, normalizeFormat } from './utils/grouping';
 
 const mergeTracks = (existing: Track, incoming: Track, currentPubkey: string | undefined): Track => {
@@ -253,6 +253,21 @@ export default function App() {
   const [musicalProfile, setMusicalProfile] = useState<MusicalProfile | null>(null);
   const [musicalProfiles, setMusicalProfiles] = useState<Record<string, MusicalProfile>>({});
   const [libraryMode, setLibraryMode] = useState<'personal' | 'community'>('personal');
+  const [activeTasks, setActiveTasks] = useState<import('./types').ActivityTask[]>([]);
+
+  const [tracks, setTracksState] = useState<Track[]>([]);
+  const tracksRef = useRef<Track[]>([]);
+
+  // High-speed O(1) lookup set for library presence badges
+  const libraryPresence = useMemo(() => {
+    const set = new Set<string>();
+    tracks.forEach(t => {
+      if (t.sha256) set.add(t.sha256);
+      if (t.dTag && t.pubkey) set.add(`36787:${t.pubkey}:${t.dTag}`);
+    });
+    return set;
+  }, [tracks]);
+
   const [globalFollows, setGlobalFollows] = useState<Record<string, string[]>>(() => {
     try {
       return JSON.parse(localStorage.getItem('gruuv_global_follows_cache') || '{}');
@@ -279,29 +294,9 @@ export default function App() {
     return counts;
   }, [globalFollows]);
 
-  // Load community list cache on userProfile changes
-  useEffect(() => {
-    if (userProfile?.pubkey) {
-      const cached = localStorage.getItem(`gruuv_community_list_${userProfile.pubkey}`);
-      if (cached) {
-        try {
-          setCommunityPubkeys(JSON.parse(cached));
-        } catch (_) {
-          setCommunityPubkeys([]);
-        }
-      } else {
-        setCommunityPubkeys([]);
-      }
-    } else {
-      setCommunityPubkeys([]);
-    }
-  }, [userProfile?.pubkey]);
-
   // Track feeds
   const [userStatuses, setUserStatuses] = useState<Record<string, UserStatus>>({});
   const [statusHistory, setStatusHistory] = useState<UserStatus[]>([]);
-  const [tracks, setTracksState] = useState<Track[]>([]);
-  const tracksRef = useRef<Track[]>([]);
   const [albums, setAlbums] = useState<AlbumGroup[]>([]);
   const [topTracks, setTopTracks] = useState<Track[]>([]);
   
@@ -341,8 +336,6 @@ export default function App() {
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [uploadGlobalStatus, setUploadGlobalStatus] = useState<'idle' | 'uploading' | 'success' | 'err'>('idle');
   const [uploadSelectedIndex, setUploadSelectedIndex] = useState<number>(-1);
-
-  console.log("App Rendered! Active tab:", activeTab, "Queue length:", queue.length, "Upload queue length:", uploadQueue.length);
 
   const filteredPlaylists = useMemo(() => {
     return playlists.filter(p => !p.deleted);
@@ -817,13 +810,7 @@ export default function App() {
     if (!nextTrack) return;
 
     try {
-      let nextUrl = nextTrack.url;
-      if (nextTrack.source === 'local' && nextTrack.id.startsWith('local-')) {
-        const fileBlob = await getTrackFile(nextTrack.id);
-        if (fileBlob) {
-          nextUrl = URL.createObjectURL(fileBlob);
-        }
-      }
+      const nextUrl = nextTrack.url;
 
       if (!preloadAudioRef.current) {
         preloadAudioRef.current = new Audio();
@@ -1254,7 +1241,7 @@ export default function App() {
     }
   }, [volume, isMuted]);
 
-  // Load track and media sources dynamically (supporting IndexedDB conversion!)
+  // Load track and media sources dynamically
   const loadTrackSource = useCallback(async (track: Track) => {
     if (!audioRef.current) return;
 
@@ -1265,18 +1252,6 @@ export default function App() {
     }
 
     try {
-      // Local source checks (look up DB Blobs first)
-      if (track.source === 'local' && track.id.startsWith('local-')) {
-        const fileBlob = await getTrackFile(track.id);
-        if (fileBlob) {
-          const idbUrl = URL.createObjectURL(fileBlob);
-          blobUrlCacheRef.current = idbUrl;
-          audioRef.current.src = idbUrl;
-          return;
-        }
-      }
-
-      // External HTTP fallback
       audioRef.current.src = track.url;
     } catch (e) {
       console.error("Audio block retrieval failed, falling back to static stream URL.", e);
@@ -1498,13 +1473,36 @@ export default function App() {
     if (!userProfile) return;
     setTracks(prev => {
       let next = prev;
-      for (const t of updatedTracks) {
+      updatedTracks.forEach(t => {
         next = upsertTrack(t, next, userProfile.pubkey);
-      }
+      });
       return next;
     });
     setEditingAlbum(null);
   }, [userProfile]);
+
+  const updateTask = useCallback((taskId: string, updates: Partial<import('./types').ActivityTask>) => {
+    setActiveTasks(prev => {
+      const existing = prev.find(t => t.id === taskId);
+      if (!existing) return prev;
+      return prev.map(t => t.id === taskId ? { ...t, ...updates } : t);
+    });
+  }, []);
+
+  const completeTask = useCallback((taskId: string, message?: string) => {
+    updateTask(taskId, { progress: 100, status: 'success', message });
+    setTimeout(() => {
+      setActiveTasks(prev => prev.filter(t => t.id !== taskId));
+    }, 5000);
+  }, [updateTask]);
+
+  const failTask = useCallback((taskId: string, message?: string) => {
+    updateTask(taskId, { status: 'failed', message });
+    setTimeout(() => {
+      setActiveTasks(prev => prev.filter(t => t.id !== taskId));
+    }, 10000);
+  }, [updateTask]);
+
 
   const handleEditPlaylistSave = useCallback((updatedPlaylist: Playlist) => {
     setPlaylists(prev => prev.map(p => p.id === updatedPlaylist.id ? updatedPlaylist : p));
@@ -1863,18 +1861,27 @@ export default function App() {
       setShowLoginModal(true);
       return;
     }
+    const taskId = `import-track-${track.id}-${Date.now()}`;
+    setActiveTasks(prev => [...prev, {
+      id: taskId,
+      type: 'import',
+      label: `Importing "${track.title}"`,
+      progress: 10,
+      status: 'working'
+    }]);
+
     try {
       const clonedTrack = await nostrClient.cloneTrackToLibrary(track, userProfile);
       setTracks(prev => {
         return upsertTrack(clonedTrack, prev, userProfile.pubkey);
       });
       saveTrack(clonedTrack, userProfile.pubkey).catch(err => console.error('Failed to cache cloned track:', err));
-      alert(`Track "${track.title}" added to your library!`);
+      completeTask(taskId, `Imported "${track.title}"`);
     } catch (err) {
       console.error("Failed to clone track", err);
-      alert("Failed to clone track.");
+      failTask(taskId, `Failed to import "${track.title}"`);
     }
-  }, [userProfile]);
+  }, [userProfile, completeTask, failTask]);
 
   const handleCloneAlbum = useCallback(async (albumTracks: Track[], albumName: string, albumArtist: string) => {
     if (!userProfile) {
@@ -1886,15 +1893,24 @@ export default function App() {
     const tracksToClone = albumTracks.filter(t => t.pubkey !== userProfile.pubkey);
     
     if (tracksToClone.length === 0) {
-      alert("You already own all tracks in this album in your library!");
       return;
     }
+
+    const taskId = `import-album-${albumName}-${Date.now()}`;
+    setActiveTasks(prev => [...prev, {
+      id: taskId,
+      type: 'import',
+      label: `Importing Album: ${albumName}`,
+      progress: 0,
+      status: 'working'
+    }]);
 
     let successCount = 0;
     let failCount = 0;
 
     try {
-      for (const track of tracksToClone) {
+      for (let i = 0; i < tracksToClone.length; i++) {
+        const track = tracksToClone[i];
         try {
           const clonedTrack = await nostrClient.cloneTrackToLibrary(track, userProfile);
           
@@ -1906,6 +1922,9 @@ export default function App() {
           });
           
           successCount++;
+          const progress = ((i + 1) / tracksToClone.length) * 100;
+          updateTask(taskId, { progress });
+
           // Small delay between clones to avoid overwhelming the extension/relays
           await nostrClient.sleep(350);
         } catch (err) {
@@ -1915,15 +1934,15 @@ export default function App() {
       }
 
       if (failCount === 0) {
-        alert(`Album "${albumName}" added to your library! (${successCount} tracks)`);
+        completeTask(taskId, `Imported Album "${albumName}" (${successCount} tracks)`);
       } else {
-        alert(`Album import partially completed. ${successCount} tracks added, ${failCount} failed.`);
+        completeTask(taskId, `Partial Import: ${successCount} tracks of "${albumName}" added.`);
       }
     } catch (err) {
       console.error("Failed to clone album", err);
-      alert("Failed to clone album.");
+      failTask(taskId, `Failed to import album "${albumName}"`);
     }
-  }, [userProfile]);
+  }, [userProfile, updateTask, completeTask, failTask]);
 
   const handleCloneArtist = useCallback(async (artistTracks: Track[], artistName: string) => {
     if (!userProfile) {
@@ -1935,15 +1954,24 @@ export default function App() {
     const tracksToClone = artistTracks.filter(t => t.pubkey !== userProfile.pubkey);
     
     if (tracksToClone.length === 0) {
-      alert(`You already own all tracks by ${artistName} in your library!`);
       return;
     }
+
+    const taskId = `import-artist-${artistName}-${Date.now()}`;
+    setActiveTasks(prev => [...prev, {
+      id: taskId,
+      type: 'import',
+      label: `Importing Artist: ${artistName}`,
+      progress: 0,
+      status: 'working'
+    }]);
 
     let successCount = 0;
     let failCount = 0;
 
     try {
-      for (const track of tracksToClone) {
+      for (let i = 0; i < tracksToClone.length; i++) {
+        const track = tracksToClone[i];
         try {
           const clonedTrack = await nostrClient.cloneTrackToLibrary(track, userProfile);
           setTracks(prev => {
@@ -1954,6 +1982,9 @@ export default function App() {
           });
           
           successCount++;
+          const progress = ((i + 1) / tracksToClone.length) * 100;
+          updateTask(taskId, { progress });
+
           await nostrClient.sleep(350);
         } catch (err) {
           console.error(`Failed to clone track "${track.title}":`, err);
@@ -1962,31 +1993,40 @@ export default function App() {
       }
 
       if (failCount === 0) {
-        alert(`All tracks by "${artistName}" added to your library! (${successCount} tracks)`);
+        completeTask(taskId, `Imported all tracks by "${artistName}" (${successCount})`);
       } else {
-        alert(`Artist import partially completed. ${successCount} tracks added, ${failCount} failed.`);
+        completeTask(taskId, `Partial Import: ${successCount} tracks by "${artistName}" added.`);
       }
     } catch (err) {
       console.error("Failed to clone artist", err);
-      alert("Failed to clone artist.");
+      failTask(taskId, `Failed to import artist "${artistName}"`);
     }
-  }, [userProfile]);
+  }, [userProfile, updateTask, completeTask, failTask]);
 
   const handleClonePlaylist = useCallback(async (playlist: Playlist) => {
     if (!userProfile) {
       setShowLoginModal(true);
       return;
     }
+    const taskId = `import-playlist-${playlist.id}-${Date.now()}`;
+    setActiveTasks(prev => [...prev, {
+      id: taskId,
+      type: 'import',
+      label: `Importing Playlist: ${playlist.title}`,
+      progress: 10,
+      status: 'working'
+    }]);
+
     try {
       const clonedPlaylist = await nostrClient.clonePlaylistToLibrary(playlist, tracks, userProfile);
       setPlaylists(prev => [...prev, clonedPlaylist]);
       savePlaylist(clonedPlaylist).catch(err => console.error('Failed to cache cloned playlist:', err));
-      alert(`Playlist "${playlist.title}" cloned to your library!`);
+      completeTask(taskId, `Imported Playlist "${playlist.title}"`);
     } catch (err) {
       console.error("Failed to clone playlist", err);
-      alert("Failed to clone playlist.");
+      failTask(taskId, `Failed to import playlist "${playlist.title}"`);
     }
-  }, [userProfile, tracks]);
+  }, [userProfile, tracks, completeTask, failTask]);
 
   const handleRemoveFromLibrary = useCallback(async (track: Track) => {
     if (!userProfile) return;
@@ -2135,17 +2175,28 @@ export default function App() {
       setShowLoginModal(true);
       return;
     }
+    const taskId = `broadcast-track-${track.id}-${Date.now()}`;
+    setActiveTasks(prev => [...prev, {
+      id: taskId,
+      type: 'broadcast',
+      label: `Broadcasting: ${track.title}`,
+      progress: 20,
+      status: 'working'
+    }]);
+
     try {
       const report = await nostrClient.broadcastExistingTrack(track, userProfile);
       if (report) {
         const successCount = report.results.filter(r => r.status === 'ok').length;
-        alert(`Broadcast complete! Acknowledged by ${successCount} relays.`);
         // Update local state to include the new report
         setTracks(prev => prev.map(t => t.id === track.id ? { ...t, lastPublishReport: report } : t));
+        completeTask(taskId, `Broadcast complete! (${successCount} relays)`);
+      } else {
+        failTask(taskId, `Relays rejected broadcast for "${track.title}"`);
       }
     } catch (err) {
       console.error('Failed to broadcast track:', err);
-      alert('Failed to broadcast track to network.');
+      failTask(taskId, `Failed to broadcast track to network.`);
     }
   };
 
@@ -2157,21 +2208,38 @@ export default function App() {
     const albumTracks = tracks.filter(t => !t.deleted && t.album === albumName && t.artist === albumArtist && t.pubkey === userProfile.pubkey);
     if (albumTracks.length === 0) return;
 
-    if (confirm(`Broadcast all ${albumTracks.length} tracks in "${albumName}" to all connected relays?`)) {
-      let successCount = 0;
-      for (const track of albumTracks) {
+    const taskId = `broadcast-album-${albumName}-${Date.now()}`;
+    setActiveTasks(prev => [...prev, {
+      id: taskId,
+      type: 'broadcast',
+      label: `Broadcasting Album: ${albumName}`,
+      progress: 0,
+      status: 'working'
+    }]);
+
+    let successCount = 0;
+    try {
+      for (let i = 0; i < albumTracks.length; i++) {
+        const track = albumTracks[i];
         try {
           const report = await nostrClient.broadcastExistingTrack(track, userProfile);
           if (report && report.results.some(r => r.status === 'ok')) {
             successCount++;
           }
+          
+          const progress = ((i + 1) / albumTracks.length) * 100;
+          updateTask(taskId, { progress });
+
           // Small delay to prevent extension rate limiting
           await nostrClient.sleep(300);
         } catch (e) {
           console.warn(`Failed to broadcast track ${track.title}`, e);
         }
       }
-      alert(`Album broadcast finished. Successfully propagated ${successCount} of ${albumTracks.length} tracks.`);
+      completeTask(taskId, `Broadcast finished. Propagated ${successCount} of ${albumTracks.length} tracks.`);
+    } catch (err) {
+      console.error("Failed to broadcast album", err);
+      failTask(taskId, `Failed to broadcast album "${albumName}"`);
     }
   };
 
@@ -2190,6 +2258,9 @@ export default function App() {
             relays={connectionSettings.relays}
             activePlaylistId={selectedPlaylist?.id || null}
             userPubkey={userProfile?.pubkey}
+            activeTasks={activeTasks}
+            statusHistory={statusHistory}
+            profiles={profiles}
           />
         </div>
 
@@ -2312,6 +2383,7 @@ export default function App() {
                   onPinAlbum={handlePinAlbum}
                   onPinArtist={handlePinArtist}
                   musicalProfile={musicalProfile}
+                  libraryPresence={libraryPresence}
                 />
               </div>
 
@@ -2345,6 +2417,7 @@ export default function App() {
                   onPinAlbum={handlePinAlbum}
                   onPinArtist={handlePinArtist}
                   musicalProfile={musicalProfile}
+                  libraryPresence={libraryPresence}
                 />
               </div>
 
@@ -2363,6 +2436,7 @@ export default function App() {
                   onToggleFollow={handleToggleFollow}
                   communityPubkeys={communityPubkeys}
                   userPubkey={userProfile?.pubkey}
+                  libraryPresence={libraryPresence}
                 />
               </div>
 
@@ -2411,6 +2485,7 @@ export default function App() {
                   initialAlbum={navAlbum}
                   initialArtist={navArtist}
                   initialYear={navYear}
+                  libraryPresence={libraryPresence}
                 />
               </div>
 
@@ -2455,6 +2530,7 @@ export default function App() {
                     audioSettings={connectionSettings.audioSettings}
                     onPinTrack={handlePinTrack}
                     musicalProfile={musicalProfile}
+                    libraryPresence={libraryPresence}
                   />
                 )}
               </div>

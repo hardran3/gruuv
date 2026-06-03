@@ -203,3 +203,12 @@ export interface TrackGroup {
   versions: Track[]; // Different publisher versions of the same logical track
   bestVersion: Track;
 }
+
+export interface ActivityTask {
+  id: string;
+  type: 'import' | 'upload' | 'broadcast';
+  label: string;
+  progress: number; // 0 to 100
+  status: 'pending' | 'working' | 'success' | 'failed';
+  message?: string;
+}

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Play, Pause, Zap, Heart, Pencil, Plus, Clock, MoreVertical, Copy, Trash2, Radio, Loader, Share2, Disc, User, Layers, Star } from 'lucide-react';
+import { Play, Pause, Zap, Heart, Pencil, Plus, Clock, MoreVertical, Copy, Trash2, Radio, Loader, Share2, Disc, User, Layers, Star, CheckCircle2 } from 'lucide-react';
 import { Track, Playlist, AudioSettings } from '../types';
 import React, { useState, memo } from 'react';
 import * as nip19 from 'nostr-tools/nip19';
@@ -42,6 +42,7 @@ interface TrackListProps {
   musicalProfile?: import('../types').MusicalProfile | null;
   isOtherUser?: boolean;
   preserveOrder?: boolean;
+  libraryPresence?: Set<string>;
 }
 
 const TrackList = memo(function TrackList({
@@ -75,7 +76,8 @@ const TrackList = memo(function TrackList({
   onPinTrack,
   musicalProfile,
   isOtherUser = false,
-  preserveOrder = false
+  preserveOrder = false,
+  libraryPresence
 }: TrackListProps) {
   // Trigger initial fetch if provided
   React.useEffect(() => {
@@ -530,6 +532,9 @@ const TrackList = memo(function TrackList({
                         <p className={`text-xs md:text-sm font-semibold truncate ${isCurrent ? 'text-orange-400' : 'text-zinc-100'}`}>
                           {track.title}
                         </p>
+                        {libraryPresence && (libraryPresence.has(track.sha256 || '') || (track.dTag && libraryPresence.has(`36787:${track.pubkey}:${track.dTag}`)) || track.pubkey === userPubkey) && (
+                          <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" title="In Library" />
+                        )}
                         <div className="flex items-center gap-1 px-1 py-0.5 bg-white/5 rounded text-[7px] font-black text-zinc-500 uppercase tracking-tighter shrink-0 border border-white/5">
                           <span>{normalizeFormat(track.format || '')}</span>
                           {track.bitrate && (

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, memo } from 'react';
+import { useState, memo, useEffect, useMemo } from 'react';
 import { 
   Compass, 
   Search,
@@ -13,9 +13,15 @@ import {
   Settings, 
   Layers, 
   Plus, 
-  Globe
+  Globe,
+  Sparkle,
+  Radio,
+  Loader,
+  CheckCircle2,
+  AlertCircle,
+  Activity
 } from 'lucide-react';
-import { Playlist, NostrRelay } from '../types';
+import { Playlist, NostrRelay, ActivityTask, UserStatus, NostrProfile } from '../types';
 
 interface SidebarProps {
   activeTab: string;
@@ -27,6 +33,9 @@ interface SidebarProps {
   relays: NostrRelay[];
   activePlaylistId: string | null;
   userPubkey?: string;
+  activeTasks?: ActivityTask[];
+  statusHistory?: UserStatus[];
+  profiles?: Record<string, NostrProfile>;
 }
 
 const Sidebar = memo(function Sidebar({
@@ -38,7 +47,10 @@ const Sidebar = memo(function Sidebar({
   onCreatePlaylist,
   relays,
   activePlaylistId,
-  userPubkey
+  userPubkey,
+  activeTasks = [],
+  statusHistory = [],
+  profiles = {}
 }: SidebarProps) {
   const connectedRelaysCount = relays.filter(r => r.status === 'connected').length;
 
@@ -52,6 +64,24 @@ const Sidebar = memo(function Sidebar({
     { id: 'upload', label: 'Upload Track', icon: UploadCloud },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
+
+  const [tickerIndex, setTickerIndex] = useState(0);
+  
+  // Clean up social feed for the ticker
+  const tickerEvents = useMemo(() => {
+    return statusHistory
+      .filter(s => s.pubkey !== userPubkey)
+      .slice(0, 10);
+  }, [statusHistory, userPubkey]);
+
+  useEffect(() => {
+    if (tickerEvents.length > 1) {
+      const interval = setInterval(() => {
+        setTickerIndex(prev => (prev + 1) % tickerEvents.length);
+      }, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [tickerEvents.length]);
 
   return (
     <div className="w-64 bg-[#16161E] border-r border-white/5 flex flex-col h-full text-zinc-300">
@@ -150,6 +180,71 @@ const Sidebar = memo(function Sidebar({
               })
             )}
           </ul>
+        </div>
+
+        {/* Activity & Tasks Ticker */}
+        <div className="pt-2">
+          <div className="px-3 flex items-center justify-between mb-3">
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest font-mono flex items-center gap-1.5">
+              <Activity className="w-3 h-3" />
+              Activity
+            </p>
+          </div>
+
+          <div className="space-y-2.5 px-2">
+            {/* Active Tasks (Imports/Uploads) */}
+            {activeTasks.length > 0 && activeTasks.map(task => (
+              <div key={task.id} className="bg-white/5 rounded-xl p-2.5 border border-white/5 animate-pulse">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <p className="text-[10px] font-bold text-zinc-300 truncate">{task.label}</p>
+                  <span className="text-[9px] font-mono font-bold text-orange-400">{Math.round(task.progress)}%</span>
+                </div>
+                <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+                  <div 
+                    className="h-full bg-gradient-to-r from-orange-500 to-rose-500 transition-all duration-300"
+                    style={{ width: `${task.progress}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+
+            {/* Social Ticker */}
+            {tickerEvents.length > 0 ? (
+              <div className="relative h-12 overflow-hidden bg-[#12121A] rounded-xl border border-white/5 group/ticker">
+                {tickerEvents.map((event, idx) => {
+                  const isActive = idx === tickerIndex;
+                  const profile = profiles[event.pubkey];
+                  
+                  return (
+                    <div 
+                      key={`${event.pubkey}-${event.createdAt}`}
+                      className={`absolute inset-0 p-2 flex items-center gap-2.5 transition-all duration-500 transform ${
+                        isActive ? 'translate-y-0 opacity-100' : 'translate-y-8 opacity-0'
+                      }`}
+                    >
+                      <img 
+                        src={profile?.picture || `https://api.dicebear.com/7.x/bottts/svg?seed=${event.pubkey.slice(0, 8)}`}
+                        className="w-7 h-7 rounded-lg border border-white/10 shrink-0"
+                        alt=""
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[9px] font-black text-orange-500 truncate leading-none uppercase tracking-tighter">
+                          {profile?.name || 'Anon'} is listening
+                        </p>
+                        <p className="text-[10px] font-bold text-white truncate mt-0.5">
+                          {event.content}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : activeTasks.length === 0 && (
+              <div className="px-3 py-4 text-center border border-dashed border-white/5 rounded-xl">
+                <p className="text-[9px] text-zinc-600 font-bold uppercase tracking-widest">No active tasks</p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

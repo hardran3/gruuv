@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef, useEffect, memo } from 'react';
+import React, { useState, useRef, useEffect, memo, useMemo } from 'react';
 import { 
   Play, 
   Plus, 
@@ -13,7 +13,8 @@ import {
   Radio, 
   Loader,
   Users,
-  Star
+  Star,
+  CheckCircle2
 } from 'lucide-react';
 import { Track } from '../types';
 import { AlbumGroup, normalizeFormat } from '../utils/grouping';
@@ -33,6 +34,7 @@ interface AlbumCardProps {
   showTrendingLabel?: boolean;
   onPinAlbum?: (title: string, artist: string) => void;
   isPinned?: boolean;
+  libraryPresence?: Set<string>;
 }
 
 const AlbumCard = memo(function AlbumCard({
@@ -49,7 +51,8 @@ const AlbumCard = memo(function AlbumCard({
   isOtherUser,
   showTrendingLabel,
   onPinAlbum,
-  isPinned
+  isPinned,
+  libraryPresence
 }: AlbumCardProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
@@ -80,6 +83,15 @@ const AlbumCard = memo(function AlbumCard({
   };
 
   const bestVersion = album.bestVersion;
+
+  const isInLibrary = useMemo(() => {
+    if (!libraryPresence) return false;
+    return album.tracks.some(t => 
+      libraryPresence.has(t.sha256 || '') || 
+      (t.dTag && libraryPresence.has(`36787:${t.pubkey}:${t.dTag}`)) ||
+      t.pubkey === userPubkey
+    );
+  }, [album.tracks, libraryPresence, userPubkey]);
 
   return (
     <div className="group relative p-3 bg-[#16161E] rounded-2xl border border-white/5 hover:border-orange-500/30 transition-all text-left space-y-3 select-none shadow-lg">
@@ -141,12 +153,17 @@ const AlbumCard = memo(function AlbumCard({
       <div className="px-1 min-w-0 flex flex-col gap-1">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <h4 
-              className="font-bold text-sm text-white group-hover:text-orange-400 transition-colors truncate leading-tight cursor-pointer"
-              onClick={() => onOpen(album.name, album.artist, album.year)}
-            >
-              {album.name}
-            </h4>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h4 
+                className="font-bold text-sm text-white group-hover:text-orange-400 transition-colors truncate leading-tight cursor-pointer"
+                onClick={() => onOpen(album.name, album.artist, album.year)}
+              >
+                {album.name}
+              </h4>
+              {isInLibrary && (
+                <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" title="In Library" />
+              )}
+            </div>
             <div className="flex items-center gap-1.5 truncate">
               <p className="text-[10px] text-zinc-400 font-bold truncate">
                 {album.artist}

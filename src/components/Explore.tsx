@@ -55,7 +55,8 @@ interface ExploreProps {
   onPinAlbum?: (title: string, artist: string) => void;
   onPinArtist?: (artist: string) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
-}
+  libraryPresence?: Set<string>;
+  }
 
   const Explore = memo(function Explore({
   tracks,
@@ -67,8 +68,8 @@ interface ExploreProps {
   onOpenArtist,
   onPlayAlbum,
   onAddToQueue,
-  statusHistory = [],
-  userStatuses = {},
+  statusHistory,
+  userStatuses,
   currentTrack,
   isPlaying,
   onTrackSelect,
@@ -86,8 +87,10 @@ interface ExploreProps {
   onPinTrack,
   onPinAlbum,
   onPinArtist,
-  musicalProfile
+  musicalProfile,
+  libraryPresence
   }: ExploreProps) {
+
 
 
   const [cols, setCols] = useState(5);
@@ -592,7 +595,8 @@ interface ExploreProps {
             showArtist={drillDownView.type === 'album'}
             showAlbum={drillDownView.type === 'artist'}
             showAlbumHeaders={drillDownView.type === 'artist'}
-          />
+            libraryPresence={libraryPresence}
+            />
         </div>
       </div>
     );
@@ -644,6 +648,7 @@ interface ExploreProps {
                 onPinAlbum={onPinAlbum}
                 isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)}
                 showTrendingLabel={true}
+                libraryPresence={libraryPresence}
               />
             ))}
           </div>
@@ -758,6 +763,7 @@ interface ExploreProps {
                 onCloneArtist={onCloneArtist}
                 onBroadcast={onBroadcastAlbum}
                 userPubkey={userPubkey}
+                libraryPresence={libraryPresence}
               />
             ))}
           </div>

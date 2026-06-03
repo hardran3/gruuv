@@ -9,7 +9,8 @@ import {
   Radio,
   Play,
   Volume2,
-  Users
+  Users,
+  CheckCircle2
 } from 'lucide-react';
 import { Track, NostrProfile, UserStatus } from '../types';
 
@@ -26,6 +27,7 @@ interface SocialFeedProps {
   onToggleFollow?: (pubkey: string) => void;
   communityPubkeys?: string[];
   userPubkey?: string;
+  libraryPresence?: Set<string>;
 }
 
 const SocialFeed = memo(function SocialFeed({
@@ -40,7 +42,8 @@ const SocialFeed = memo(function SocialFeed({
   followersCount = {},
   onToggleFollow,
   communityPubkeys = [],
-  userPubkey
+  userPubkey,
+  libraryPresence
 }: SocialFeedProps) {
   const trackCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -154,9 +157,14 @@ const SocialFeed = memo(function SocialFeed({
                       </div>
                       
                       <div className="flex flex-col">
-                        <h4 className="text-sm font-bold text-white truncate leading-tight">
-                          {track?.title}
-                        </h4>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h4 className="text-sm font-bold text-white truncate leading-tight">
+                            {track?.title}
+                          </h4>
+                          {libraryPresence && track && (libraryPresence.has(track.sha256 || '') || (track.dTag && libraryPresence.has(`36787:${track.pubkey}:${track.dTag}`)) || track.pubkey === userPubkey) && (
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" title="In Library" />
+                          )}
+                        </div>
                         <p className="text-[11px] text-zinc-500 font-medium truncate mt-0.5">
                           {track?.artist}
                         </p>
@@ -207,7 +215,12 @@ const SocialFeed = memo(function SocialFeed({
                       </div>
                     </div>
                     <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold text-zinc-100 truncate group-hover:text-orange-400 transition-colors">{track.title}</p>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="text-sm font-bold text-zinc-100 truncate group-hover:text-orange-400 transition-colors">{track.title}</p>
+                          {libraryPresence && (libraryPresence.has(track.sha256 || '') || (track.dTag && libraryPresence.has(`36787:${track.pubkey}:${track.dTag}`)) || track.pubkey === userPubkey) && (
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" title="In Library" />
+                          )}
+                        </div>
                         <p className="text-[11px] text-zinc-500 truncate mt-1 font-medium">{track.artist}</p>
                     </div>
                   </button>
