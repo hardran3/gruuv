@@ -34,7 +34,9 @@ const BLASTR_RELAY = 'wss://sendit.nosflare.com';
 export const DEFAULT_BLOSSOM_SERVERS: string[] = [
   'https://blossom.primal.net',
   'https://blossom.band',
-  'https://24242.io'
+  'https://24242.io',
+  'https://cdn.nostrcheck.me',
+  'https://blossom.azzamo.media'
 ];
 
 // In-memory mock/local cache database for user edits without real extension keys
