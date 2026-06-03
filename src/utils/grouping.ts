@@ -359,3 +359,192 @@ export function sortTracks(a: Track, b: Track): number {
   const numB = parseTrackNum(b.trackNumber);
   return numA - numB;
 }
+
+export const mergeTracks = (existing: Track, incoming: Track, currentPubkey: string | undefined): Track => {
+  if (!existing) return incoming;
+
+  const ids = new Set([...(existing.seenEventIds || [existing.id]), ...(incoming.seenEventIds || [incoming.id])].filter(Boolean));
+  const pubkeys = new Set([...(existing.seenPubkeys || [existing.pubkey]), ...(incoming.seenPubkeys || [incoming.pubkey])].filter(Boolean));
+  const fallbackUrls = new Set([...(existing.fallbackUrls || []), ...(incoming.fallbackUrls || [])].filter(Boolean));
+  
+  const weOwnExisting = currentPubkey && existing.pubkey === currentPubkey;
+  const weOwnIncoming = currentPubkey && incoming.pubkey === currentPubkey;
+  
+  // Selection logic for the "base" version (metadata provider)
+  let base;
+  if (weOwnIncoming && !weOwnExisting) {
+    base = incoming;
+  } else if (weOwnExisting && !weOwnIncoming) {
+    base = existing;
+  } else if (existing.pubkey === incoming.pubkey) {
+    // Same publisher: strictly follow the newest event
+    base = incoming.createdAt >= existing.createdAt ? incoming : existing;
+  } else {
+    // Different publishers, none of which are us:
+    // Prefer non-deleted versions so the track remains visible if someone is still sharing it.
+    if (incoming.deleted && !existing.deleted) {
+      base = existing;
+    } else if (existing.deleted && !incoming.deleted) {
+      base = incoming;
+    } else {
+      base = incoming.createdAt > existing.createdAt ? incoming : existing;
+    }
+  }
+
+  // A track is considered deleted for the current view if:
+  // 1. We chose our own version as base, and it is deleted.
+  // 2. Both versions have the same publisher and the newest is deleted.
+  // 3. Different publishers, neither is ours, and BOTH are deleted (universal consensus).
+  let isDeleted = base.deleted;
+  if (!weOwnIncoming && !weOwnExisting && existing.pubkey !== incoming.pubkey) {
+    isDeleted = existing.deleted && incoming.deleted;
+  }
+
+  const isValidFormat = (f: string | undefined) => {
+    if (!f) return false;
+    const norm = normalizeFormat(f);
+    return norm !== '' && norm !== 'UNKNOWN';
+  };
+
+  const format = isValidFormat(base.format) ? base.format :
+                 isValidFormat(existing.format) ? existing.format :
+                 isValidFormat(incoming.format) ? incoming.format :
+                 base.format;
+
+  return {
+    ...base,
+    format,
+    bitrate: base.bitrate || existing.bitrate || incoming.bitrate,
+    mime: base.mime || existing.mime || incoming.mime,
+    deleted: isDeleted,
+    seenEventIds: Array.from(ids),
+    seenPubkeys: Array.from(pubkeys),
+    fallbackUrls: fallbackUrls.size > 0 ? Array.from(fallbackUrls) : undefined,
+    duplicatesCount: pubkeys.size > 1 ? pubkeys.size : undefined
+  };
+};
+
+export const mergeTrackBatches = (
+  newTracksBatch: Track[],
+  existingTracks: Track[],
+  currentPubkey: string | undefined
+): Track[] => {
+  if (newTracksBatch.length === 0) return existingTracks;
+
+  // Build lookups from scratch for safety - O(N) is fast for up to 50k tracks
+  const sha256Map = new Map<string, number>();
+  const idMap = new Map<string, number>();
+  const identityMap = new Map<string, number>(); // "36787:pubkey:dTag"
+
+  existingTracks.forEach((t, idx) => {
+    if (t.sha256) sha256Map.set(t.sha256, idx);
+    idMap.set(t.id, idx);
+    if (t.eventKind === 36787 && t.dTag) {
+      identityMap.set(`36787:${t.pubkey}:${t.dTag}`, idx);
+    }
+  });
+
+  const resultTracks = [...existingTracks];
+  const trulyNew: Track[] = [];
+
+  newTracksBatch.forEach(incoming => {
+    let existingIdx = -1;
+
+    // 1. Match by SHA256
+    if (incoming.sha256 && sha256Map.has(incoming.sha256)) {
+      existingIdx = sha256Map.get(incoming.sha256)!;
+    }
+    // 2. Match by ID
+    else if (idMap.has(incoming.id)) {
+      existingIdx = idMap.get(incoming.id)!;
+    }
+    // 3. Match by Identity (NIP-33)
+    else if (incoming.eventKind === 36787 && incoming.dTag) {
+      const key = `36787:${incoming.pubkey}:${incoming.dTag}`;
+      if (identityMap.has(key)) {
+        existingIdx = identityMap.get(key)!;
+      }
+    }
+
+    if (existingIdx !== -1) {
+      // It exists either in resultTracks or already added to trulyNew
+      if (existingIdx < resultTracks.length) {
+        const target = resultTracks[existingIdx];
+        if (target) {
+          resultTracks[existingIdx] = mergeTracks(target, incoming, currentPubkey);
+        } else {
+          trulyNew.push(incoming);
+        }
+      } else {
+        const newArrIdx = existingIdx - resultTracks.length;
+        const target = trulyNew[newArrIdx];
+        if (target) {
+          trulyNew[newArrIdx] = mergeTracks(target, incoming, currentPubkey);
+        } else {
+          trulyNew.push(incoming);
+        }
+      }
+    } else {
+      trulyNew.push(incoming);
+      // Index the trulyNew entry as well so multi-mentions in the SAME batch merge correctly
+      const newIdx = resultTracks.length + trulyNew.length - 1;
+      if (incoming.sha256) sha256Map.set(incoming.sha256, newIdx);
+      idMap.set(incoming.id, newIdx);
+      if (incoming.eventKind === 36787 && incoming.dTag) {
+        identityMap.set(`36787:${incoming.pubkey}:${incoming.dTag}`, newIdx);
+      }
+    }
+  });
+
+  const merged = [...trulyNew, ...resultTracks];
+
+  // FINAL DEDUPLICATION SAFETY PASS
+  const seenIds = new Set<string>();
+  return merged.filter(t => {
+    if (seenIds.has(t.id)) return false;
+    seenIds.add(t.id);
+    return true;
+  });
+};
+
+export const mergePlaylistBatches = (newPlaylistsBatch: import('../types').Playlist[], existingPlaylists: import('../types').Playlist[]): import('../types').Playlist[] => {
+  if (newPlaylistsBatch.length === 0) return existingPlaylists;
+
+  const idMap = new Map<string, number>();
+  const identityMap = new Map<string, number>(); // "pubkey:dTag"
+
+  const resultPlaylists = [...existingPlaylists];
+  const trulyNew: import('../types').Playlist[] = [];
+
+  existingPlaylists.forEach((p, idx) => {
+    idMap.set(p.eventId || p.id, idx);
+    idMap.set(p.id, idx);
+    if (p.dTag) identityMap.set(`${p.creator}:${p.dTag}`, idx);
+  });
+
+  newPlaylistsBatch.forEach(incoming => {
+    let existingIdx = -1;
+    if (idMap.has(incoming.eventId || incoming.id)) {
+      existingIdx = idMap.get(incoming.eventId || incoming.id)!;
+    } else if (idMap.has(incoming.id)) {
+      existingIdx = idMap.get(incoming.id)!;
+    } else if (incoming.dTag) {
+      const key = `${incoming.creator}:${incoming.dTag}`;
+      if (identityMap.has(key)) {
+        existingIdx = identityMap.get(key)!;
+      }
+    }
+
+    if (existingIdx !== -1) {
+      const existing = resultPlaylists[existingIdx];
+      // Keep the newest version
+      if (incoming.createdAt > existing.createdAt) {
+        resultPlaylists[existingIdx] = incoming;
+      }
+    } else {
+      trulyNew.push(incoming);
+    }
+  });
+
+  return [...resultPlaylists, ...trulyNew];
+};
