@@ -741,6 +741,7 @@ const LibraryView = memo(function LibraryView({
                     tracks={filteredTracks}
                     currentTrack={currentTrack}
                     isPlaying={isPlaying}
+                    preserveOrder={true}
                     onTrackSelect={onTrackSelect}
                     onPlayNext={onPlayNext}
                     onAddToQueue={onAddToQueue}
