@@ -161,32 +161,32 @@ export async function saveTrack(track: Track, currentPubkey?: string): Promise<v
 
 export async function saveTracksBatch(tracks: Track[], currentPubkey?: string): Promise<void> {
   if (tracks.length === 0) return;
-  const db = await getDB();
-  const transaction = db.transaction(TRACKS_STORE, 'readwrite');
-  const store = transaction.objectStore(TRACKS_STORE);
   
-  // SAFE BATCHING: process in smaller sub-chunks to avoid 'Out of Memory 30' errors
-  // We use sequential chunks within a single transaction to maintain atomicity and performance.
-  const SUB_BATCH_SIZE = 25;
+  // SAFE BATCHING: process in smaller sub-chunks to avoid 'Out of Memory 30' errors.
+  // Mandate: ALWAYS use sequential sub-batching (chunks of 50) for large IndexedDB writes.
+  // Mandate: NEVER yield the event loop inside an active transaction.
+  const CHUNK_SIZE = 50;
   
-  const processBatch = async () => {
-    for (let i = 0; i < tracks.length; i += SUB_BATCH_SIZE) {
-      const chunk = tracks.slice(i, i + SUB_BATCH_SIZE);
-      const promises = chunk.map(track => performSaveTrack(store, track, currentPubkey));
-      await Promise.all(promises);
-    }
-  };
-
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(new Error('Transaction aborted (likely memory limits)'));
+  for (let i = 0; i < tracks.length; i += CHUNK_SIZE) {
+    const chunk = tracks.slice(i, i + CHUNK_SIZE);
+    const db = await getDB();
     
-    processBatch().catch(err => {
-      console.warn('Batch processing logic failed:', err);
-      // We don't reject here because transaction completion/error will handle it
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(TRACKS_STORE, 'readwrite');
+      const store = transaction.objectStore(TRACKS_STORE);
+      
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(new Error('Transaction aborted (likely memory limits)'));
+      
+      // Fire all requests for this chunk synchronously on the same transaction
+      chunk.forEach(track => {
+        performSaveTrack(store, track, currentPubkey).catch(err => {
+          console.warn('Individual track save failed in batch:', err);
+        });
+      });
     });
-  });
+  }
 }
 
 export async function getAllTracks(): Promise<Track[]> {
@@ -266,18 +266,27 @@ export async function savePlaylist(playlist: Playlist): Promise<void> {
 
 export async function savePlaylistsBatch(playlists: Playlist[]): Promise<void> {
   if (playlists.length === 0) return;
-  const db = await getDB();
-  const transaction = db.transaction(PLAYLISTS_STORE, 'readwrite');
-  const store = transaction.objectStore(PLAYLISTS_STORE);
   
-  for (const playlist of playlists) {
-    await performSavePlaylist(store, playlist);
+  const CHUNK_SIZE = 50;
+  
+  for (let i = 0; i < playlists.length; i += CHUNK_SIZE) {
+    const chunk = playlists.slice(i, i + CHUNK_SIZE);
+    const db = await getDB();
+    
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(PLAYLISTS_STORE, 'readwrite');
+      const store = transaction.objectStore(PLAYLISTS_STORE);
+      
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      
+      chunk.forEach(playlist => {
+        performSavePlaylist(store, playlist).catch(err => {
+          console.warn('Individual playlist save failed in batch:', err);
+        });
+      });
+    });
   }
-
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-  });
 }
 
 export async function getAllPlaylists(): Promise<Playlist[]> {
