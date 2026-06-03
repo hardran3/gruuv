@@ -1,0 +1,361 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { Track, AudioSettings } from '../types';
+
+export interface AlbumGroup {
+  id: string;
+  name: string;
+  artist: string;
+  year?: string;
+  image?: string;
+  tracks: Track[]; // All versions of all tracks
+  bestTracks: Track[]; // Exactly one version of each track, respecting settings
+  count: number; // Number of unique songs
+  versions: AlbumVersion[];
+  availableFormats: string[];
+  maxBitrate?: number;
+  bestVersion?: Track; // Best track for the "album" overall (e.g. first track's best version)
+  pubkeys: string[]; // List of all publishers for this album
+}
+
+export interface AlbumVersion {
+  id: string; // unique identifier: pubkey:format
+  pubkey: string;
+  format: string;
+  tracks: Track[];
+  formatSummary: string;
+}
+
+export interface TrackGroup {
+  title: string;
+  artist: string;
+  album: string;
+  year?: string;
+  trackNumber?: string;
+  discNumber?: string;
+  versions: Track[]; // Different publisher versions of the same logical track
+  bestVersion: Track;
+}
+
+/**
+ * Groups tracks into logical albums using a hierarchy:
+ * 1. Title + AlbumArtist
+ * 2. Title + Artist
+ * 3. Fallback: 2/3 match rule on (Title, Year, Image URL).
+ */
+export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings, userPubkey?: string): AlbumGroup[] {
+  const groups: AlbumGroup[] = [];
+  const activeTracks = tracks.filter(t => !t.deleted);
+
+  // Optimization: Use Maps for O(1) lookups instead of nested find()
+  const titleAlbumArtistMap = new Map<string, AlbumGroup>();
+  const titleArtistMap = new Map<string, AlbumGroup>();
+  const titleYearMap = new Map<string, AlbumGroup>();
+  const titleImageMap = new Map<string, AlbumGroup>();
+  const yearImageMap = new Map<string, AlbumGroup>();
+
+  activeTracks.forEach(track => {
+    const title = (track.album || 'Unknown Album').trim();
+    const year = (track.year || '').trim();
+    const image = (track.image || '').trim();
+    const albumArtist = (track.albumArtist || '').trim();
+    const artist = (track.artist || '').trim();
+
+    const titleKey = title.toLowerCase();
+    const yearKey = year.toLowerCase();
+    const imageKey = image.toLowerCase();
+    const albumArtistKey = albumArtist.toLowerCase();
+    const artistKey = artist.toLowerCase();
+
+    const taaKey = `${titleKey}|${albumArtistKey}`;
+    const taKey = `${titleKey}|${artistKey}`;
+    const tyKey = `${titleKey}|${yearKey}`;
+    const tiKey = `${titleKey}|${imageKey}`;
+    const yiKey = `${yearKey}|${imageKey}`;
+
+    // Find matching group using hierarchy
+    let match: AlbumGroup | undefined;
+
+    if (albumArtistKey) match = titleAlbumArtistMap.get(taaKey);
+    if (!match && artistKey) match = titleArtistMap.get(taKey);
+    if (!match) match = titleYearMap.get(tyKey) || titleImageMap.get(tiKey) || yearImageMap.get(yiKey);
+
+    if (!match) {
+      match = {
+        id: `album-${Math.random().toString(36).substr(2, 9)}`,
+        name: title,
+        artist: albumArtist || track.artist,
+        year: track.year,
+        image: track.image,
+        tracks: [],
+        bestTracks: [],
+        count: 0,
+        versions: [],
+        availableFormats: [],
+        pubkeys: []
+      };
+      groups.push(match);
+      
+      // Index the new group
+      if (title && albumArtist) titleAlbumArtistMap.set(taaKey, match);
+      if (title && artist) titleArtistMap.set(taKey, match);
+      if (title && year) titleYearMap.set(tyKey, match);
+      if (title && image) titleImageMap.set(tiKey, match);
+      if (year && image) yearImageMap.set(yiKey, match);
+    }
+
+    // Update metadata if missing
+    if (!match.year && track.year) {
+      match.year = track.year;
+      const newTyKey = `${titleKey}|${track.year.toLowerCase()}`;
+      const newYiKey = `${track.year.toLowerCase()}|${imageKey}`;
+      if (title && !titleYearMap.has(newTyKey)) titleYearMap.set(newTyKey, match);
+      if (image && !yearImageMap.has(newYiKey)) yearImageMap.set(newYiKey, match);
+    }
+    if (!match.image && track.image) {
+      match.image = track.image;
+      const newTiKey = `${titleKey}|${track.image.toLowerCase()}`;
+      const newYiKey = `${yearKey}|${track.image.toLowerCase()}`;
+      if (title && !titleImageMap.has(newTiKey)) titleImageMap.set(newTiKey, match);
+      if (year && !yearImageMap.has(newYiKey)) yearImageMap.set(newYiKey, match);
+    }
+    // Determine if the group represents a Compilation
+    const trackIdentity = (albumArtist || track.artist || '').toLowerCase().trim();
+    const matchArtistLower = (match.artist || '').toLowerCase().trim();
+    if (matchArtistLower !== trackIdentity && matchArtistLower !== 'various artists') {
+      match.artist = 'Various Artists';
+    }
+
+    match.tracks.push(track);
+  });
+
+  // Second pass: group versions by (pubkey, format) and analyze formats
+  groups.forEach(group => {
+    const versionsMap = new Map<string, Track[]>();
+    const formats = new Set<string>();
+    const pks = new Set<string>();
+    let maxBitrate = 0;
+
+    group.tracks.forEach(t => {
+      const format = normalizeFormat(t.format || '').toUpperCase() || 'UNKNOWN';
+      const versionId = `${t.pubkey}:${format}`;
+      
+      const v = versionsMap.get(versionId) || [];
+      v.push(t);
+      versionsMap.set(versionId, v);
+      
+      pks.add(t.pubkey);
+      if (format !== 'UNKNOWN') formats.add(format);
+      
+      if (t.bitrate) {
+        const kbps = parseInt(t.bitrate);
+        if (!isNaN(kbps) && kbps > maxBitrate) maxBitrate = kbps;
+      }
+    });
+
+    group.versions = Array.from(versionsMap.entries()).map(([versionId, vTracks]) => {
+      const parts = versionId.split(':');
+      const pubkey = parts[0];
+      const format = parts[1];
+      return {
+        id: versionId,
+        pubkey,
+        format,
+        tracks: vTracks,
+        formatSummary: format
+      };
+    });
+
+    group.availableFormats = Array.from(formats);
+    group.pubkeys = Array.from(pks);
+    if (maxBitrate > 0) group.maxBitrate = maxBitrate;
+
+    // Deduplicate tracks to get the "Best Versions" list for the album
+    const trackGroups = groupTracksByVersion(group.tracks, settings, userPubkey);
+    
+    // For compilations, we might have tracks from different pubkeys in the "best" version.
+    // However, we still want a consistent display.
+    group.bestTracks = trackGroups.map(tg => tg.bestVersion).sort(sortTracks);
+    group.count = group.bestTracks.length;
+
+    // Sort all tracks for the full list view
+    group.tracks.sort(sortTracks);
+    
+    // Pick the best version of the first track as the "album's best version" for display
+    if (group.bestTracks.length > 0) {
+      group.bestVersion = group.bestTracks[0];
+    }
+  });
+
+  return groups.sort((a, b) => (b.year || '').localeCompare(a.year || '') || a.name.localeCompare(b.name));
+}
+
+function parseTrackNum(val: string | undefined): number {
+  if (!val) return 0;
+  const cleaned = val.toString().split('/')[0].trim();
+  const parsed = parseInt(cleaned, 10);
+  return isNaN(parsed) ? 0 : parsed;
+}
+
+function normalizeTitleForGrouping(title: string): string {
+  if (!title) return '';
+  let t = title.toLowerCase();
+  // Remove common file extensions
+  t = t.replace(/\.(mp3|flac|wav|m4a|ogg|aac|aiff)$/, '');
+  // Remove leading track numbers (e.g. "01 - ", "1. ", "01 ")
+  t = t.replace(/^\d+[\s.-]+/, '');
+  // Remove all non-alphanumeric characters (including spaces) for bulletproof matching
+  t = t.replace(/[^\w]/g, '');
+  return t;
+}
+
+/**
+ * Groups tracks into logical track entities (versions of the same song).
+ * Within an album, titles are aggressively normalized to ensure tracks from 
+ * different publishers with different tagging conventions perfectly deduplicate.
+ */
+export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, userPubkey?: string): TrackGroup[] {
+  const groups: TrackGroup[] = [];
+  const versionMap = new Map<string, TrackGroup>();
+
+  tracks.forEach(track => {
+    // Aggressively normalize the title. Within a single album group, 
+    // tracks with the exact same normalized title are almost certainly the same song.
+    const titleKey = normalizeTitleForGrouping(track.title);
+    
+    // Include the album name in the key in case this function is called on a flat list of tracks
+    const albumKey = normalizeTitleForGrouping(track.album || '');
+    const key = `${albumKey}|${titleKey}`;
+
+    let match = versionMap.get(key);
+
+    if (!match) {
+      match = {
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        year: track.year,
+        trackNumber: track.trackNumber,
+        discNumber: track.discNumber,
+        versions: [],
+        bestVersion: track // Temporary
+      };
+      groups.push(match);
+      versionMap.set(key, match);
+    }
+
+    match.versions.push(track);
+  });
+
+  groups.forEach(g => {
+    let best = getBestVersion(g.versions, settings, userPubkey);
+    
+    // Metadata Inheritance: If the chosen best version is missing crucial sorting metadata,
+    // borrow it from other versions in the same group so the album sorting doesn't break.
+    if (!best.trackNumber || !best.discNumber || !best.year) {
+      const bestClone = { ...best };
+      
+      if (!bestClone.trackNumber) {
+        const fallbackTrackNum = g.versions.find(v => v.trackNumber)?.trackNumber;
+        if (fallbackTrackNum) bestClone.trackNumber = fallbackTrackNum;
+      }
+      
+      if (!bestClone.discNumber) {
+        const fallbackDiscNum = g.versions.find(v => v.discNumber)?.discNumber;
+        if (fallbackDiscNum) bestClone.discNumber = fallbackDiscNum;
+      }
+
+      if (!bestClone.year) {
+        const fallbackYear = g.versions.find(v => v.year)?.year;
+        if (fallbackYear) bestClone.year = fallbackYear;
+      }
+      
+      best = bestClone;
+    }
+    
+    g.bestVersion = best;
+  });
+
+  return groups;
+}
+
+/**
+ * Selection Logic:
+ * 1. Tier 1: Quality Setting (High, Normal, Mobile)
+ * 2. Tier 2: Ownership (Prefer current user)
+ * 3. Tier 3: Newest
+ */
+export function getBestVersion(versions: Track[], settings?: AudioSettings, userPubkey?: string): Track {
+  if (versions.length === 0) throw new Error('No versions provided');
+  if (versions.length === 1) return versions[0];
+
+  const qualityMode = settings?.qualityMode || 'normal';
+
+  return [...versions].sort((a, b) => {
+    const bitrateA = parseInt(a.bitrate || '0') || 0;
+    const bitrateB = parseInt(b.bitrate || '0') || 0;
+    const isLosslessA = isLossless(a);
+    const isLosslessB = isLossless(b);
+
+    if (qualityMode === 'high') {
+      if (isLosslessA !== isLosslessB) return isLosslessA ? -1 : 1;
+      if (bitrateA !== bitrateB) return bitrateB - bitrateA;
+    } else if (qualityMode === 'normal') {
+      if (isLosslessA !== isLosslessB) return isLosslessB ? -1 : 1; // Prefer compressed in "normal"
+      if (bitrateA !== bitrateB) return bitrateB - bitrateA;
+    } else if (qualityMode === 'mobile') {
+      if (isLosslessA !== isLosslessB) return isLosslessB ? -1 : 1; // Prefer compressed
+      if (bitrateA > 0 && bitrateB > 0 && bitrateA !== bitrateB) return bitrateA - bitrateB; // Prefer lowest bitrate
+    }
+
+    // Tie-breaker 1: Ownership (prefer current user's tracks)
+    if (userPubkey) {
+      const isMineA = a.pubkey === userPubkey;
+      const isMineB = b.pubkey === userPubkey;
+      if (isMineA !== isMineB) return isMineA ? -1 : 1;
+    }
+
+    // Tie-breaker 2: Newest
+    return b.createdAt - a.createdAt;
+  })[0];
+}
+
+function isLossless(track: Track): boolean {
+  const f = normalizeFormat(track.format || '').toLowerCase();
+  return f === 'flac' || f === 'wav' || f === 'alac' || f === 'aiff';
+}
+
+export function normalizeFormat(format: string): string {
+  if (!format) return '';
+  const f = format.toLowerCase().trim();
+  
+  // Handle long MIME types or verbose strings
+  if (f.includes('aac')) return 'AAC';
+  if (f.includes('m4a') || f.includes('audio/mp4') || f.includes('mp4')) return 'M4A';
+  if (f.includes('audio/mpeg') || f.includes('mp3')) return 'MP3';
+  if (f.includes('flac')) return 'FLAC';
+  if (f.includes('wav')) return 'WAV';
+  if (f.includes('ogg')) return 'OGG';
+  if (f.includes('opus')) return 'OPUS';
+  if (f.includes('aiff')) return 'AIFF';
+  
+  // Default to first word if it's some other long string
+  const derived = f.split(/[\/\s]/)[0].toUpperCase();
+  if (derived.length > 8) {
+    return 'UNKNOWN'; // Probably a hex string or garbage
+  }
+  return derived;
+}
+
+export function sortTracks(a: Track, b: Track): number {
+  const discA = parseTrackNum(a.discNumber || '1');
+  const discB = parseTrackNum(b.discNumber || '1');
+  if (discA !== discB) return discA - discB;
+  
+  const numA = parseTrackNum(a.trackNumber);
+  const numB = parseTrackNum(b.trackNumber);
+  return numA - numB;
+}
