@@ -165,7 +165,7 @@ try {
   importScripts('https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js');
   jsmediatagsLoaded = true;
 } catch (e) {
-  // Failed to load jsmediatags from CDN
+  console.warn('Worker: Failed to load jsmediatags', e);
 }
 
 // Load lamejs in worker
@@ -173,8 +173,15 @@ let lamejsLoaded = false;
 try {
   importScripts('https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js');
   lamejsLoaded = true;
+  console.log('Worker: lamejs loaded from primary CDN');
 } catch (e) {
-  // Failed to load lamejs
+  try {
+    importScripts('https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js');
+    lamejsLoaded = true;
+    console.log('Worker: lamejs loaded from fallback CDN');
+  } catch (e2) {
+    console.error('Worker: Failed to load lamejs from all CDNs', e2);
+  }
 }
 
 function encodeMp3(leftChannel: Float32Array, rightChannel: Float32Array, sampleRate: number, bitrate: number): ArrayBuffer {
@@ -409,6 +416,13 @@ self.onmessage = async (e: MessageEvent) => {
       (self as any).postMessage({ type: 'encodeMp3Result', data: { id, buffer } }, [buffer]);
     } catch (err: any) {
       (self as any).postMessage({ type: 'encodeMp3Error', data: { id, error: err?.message || 'Encoding error' } });
+    }
+  } else if (type === 'check-ready') {
+    const { id } = data;
+    if (lamejsLoaded) {
+      (self as any).postMessage({ type: 'ready-confirmed', data: { id } });
+    } else {
+      (self as any).postMessage({ type: 'encodeMp3Error', data: { id, error: 'lamejs not loaded' } });
     }
   }
 };

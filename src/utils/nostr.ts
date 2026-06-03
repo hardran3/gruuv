@@ -172,7 +172,10 @@ class NostrBlossomManager {
 
         // Migration: Ensure audioSettings exist
         if (!this.connectionSettings.audioSettings) {
-          this.connectionSettings.audioSettings = { qualityMode: 'normal' };
+          this.connectionSettings.audioSettings = { qualityMode: 'normal', autoMp3Bitrate: 320 };
+          addedDefault = true;
+        } else if (typeof this.connectionSettings.audioSettings.autoMp3Bitrate === 'undefined') {
+          this.connectionSettings.audioSettings.autoMp3Bitrate = 320;
           addedDefault = true;
         }
 
@@ -204,7 +207,7 @@ class NostrBlossomManager {
       activeBlossomServer: DEFAULT_BLOSSOM_SERVERS[0],
       useExtensionIfAvailable: true,
       cacheMode: 'all',
-      audioSettings: { qualityMode: 'normal' },
+      audioSettings: { qualityMode: 'normal', autoMp3Bitrate: 320 },
       paranoiaMode: true
     };
   }

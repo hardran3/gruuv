@@ -13,6 +13,8 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { Track, NostrProfile, UserStatus } from '../types';
+import { groupTracksIntoAlbums, AlbumGroup } from '../utils/grouping';
+import AlbumCard from './AlbumCard';
 
 interface SocialFeedProps {
   tracks: Track[];
@@ -22,6 +24,16 @@ interface SocialFeedProps {
   onTrackSelect: (track: Track) => void;
   profiles: Record<string, NostrProfile>;
   onViewUserLibrary: (pubkey: string) => void;
+  onOpenAlbum?: (name: string, artist: string, year?: string | null) => void;
+  onOpenArtist?: (artistName: string) => void;
+  onPlayAlbum?: (tracks: Track[]) => void;
+  onAddToQueue: (tracks: Track | Track[]) => void;
+  onCloneAlbum?: (tracks: Track[], name: string, artist: string) => void;
+  onCloneArtist?: (tracks: Track[], artistName: string) => void;
+  onBroadcastAlbum?: (name: string, artist: string) => Promise<void>;
+  onConvertFlacAlbum?: (album: AlbumGroup) => void;
+  onPinAlbum?: (title: string, artist: string) => void;
+  musicalProfile?: any;
   activeUsersPubkeys?: string[];
   followersCount?: Record<string, number>;
   onToggleFollow?: (pubkey: string) => void;
@@ -38,6 +50,16 @@ const SocialFeed = memo(function SocialFeed({
   profiles,
   onViewUserLibrary,
   onTrackSelect,
+  onOpenAlbum,
+  onOpenArtist,
+  onPlayAlbum,
+  onAddToQueue,
+  onCloneAlbum,
+  onCloneArtist,
+  onBroadcastAlbum,
+  onConvertFlacAlbum,
+  onPinAlbum,
+  musicalProfile,
   activeUsersPubkeys = [],
   followersCount = {},
   onToggleFollow,
@@ -180,6 +202,50 @@ const SocialFeed = memo(function SocialFeed({
             </div>
           </section>
         )}
+
+        {/* FLAC-Only Converter Section */}
+        {useMemo(() => {
+          const albums = groupTracksIntoAlbums(tracks);
+          const flacOnly = albums.filter(a => {
+            const fmts = a.availableFormats.map(f => f.toUpperCase());
+            return fmts.includes('FLAC') && !fmts.includes('MP3');
+          });
+          if (flacOnly.length === 0) return null;
+
+          return (
+            <section className="space-y-6">
+              <div className="flex items-center gap-2 px-1">
+                <div className="p-2 bg-orange-500/10 rounded-lg">
+                  <Radio className="w-5 h-5 text-orange-500" />
+                </div>
+                <div>
+                  <h3 className="font-display font-black text-xl text-white tracking-tight">Enhance The Network</h3>
+                  <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Create MP3 companions for community FLACs</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {flacOnly.slice(0, 12).map((album) => (
+                  <AlbumCard
+                    key={`flac-convert-${album.id}`}
+                    album={album}
+                    onPlay={onPlayAlbum || (() => {})}
+                    onQueue={onAddToQueue}
+                    onOpen={onOpenAlbum || (() => {})}
+                    onClone={onCloneAlbum}
+                    onCloneArtist={onCloneArtist}
+                    onBroadcast={onBroadcastAlbum}
+                    onConvertFlac={onConvertFlacAlbum}
+                    userPubkey={userPubkey}
+                    onPinAlbum={onPinAlbum}
+                    isPinned={musicalProfile?.pinnedAlbums.some((pa: any) => pa.title === album.name && pa.artist === album.artist)}
+                    libraryPresence={libraryPresence}
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        }, [tracks, onPlayAlbum, onAddToQueue, onOpenAlbum, onCloneAlbum, onCloneArtist, onBroadcastAlbum, onConvertFlacAlbum, userPubkey, onPinAlbum, musicalProfile, libraryPresence])}
 
         {/* Top Songs Leaderboard */}
         {topTracks.length > 0 && (

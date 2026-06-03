@@ -58,6 +58,7 @@ export default function App() {
   const [musicalProfiles, setMusicalProfiles] = useState<Record<string, MusicalProfile>>({});
   const [libraryMode, setLibraryMode] = useState<'personal' | 'community'>('personal');
   const [activeTasks, setActiveTasks] = useState<import('./types').ActivityTask[]>([]);
+  const conversionWorkerRef = useRef<Worker | null>(null);
 
   const [tracks, setTracksState] = useState<Track[]>([]);
   const tracksRef = useRef<Track[]>([]);
@@ -145,6 +146,13 @@ export default function App() {
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [uploadGlobalStatus, setUploadGlobalStatus] = useState<'idle' | 'uploading' | 'success' | 'err'>('idle');
   const [uploadSelectedIndex, setUploadSelectedIndex] = useState<number>(-1);
+
+  useEffect(() => {
+    conversionWorkerRef.current = new Worker(new URL('./workers/upload.worker.ts', import.meta.url));
+    return () => {
+      conversionWorkerRef.current?.terminate();
+    };
+  }, []);
 
   const filteredPlaylists = useMemo(() => {
     return playlists.filter(p => !p.deleted);
@@ -1312,6 +1320,180 @@ export default function App() {
     }, 10000);
   }, [updateTask]);
 
+  const handleConvertFlacAlbum = useCallback(async (album: import('./utils/grouping').AlbumGroup) => {
+    if (!userProfile) {
+      setShowLoginModal(true);
+      return;
+    }
+
+    const taskId = `convert-${album.id}-${Date.now()}`;
+    const bitrate = connectionSettings.audioSettings?.autoMp3Bitrate !== 'off' 
+      ? Number(connectionSettings.audioSettings?.autoMp3Bitrate || 256) 
+      : 256;
+
+    setActiveTasks(prev => [...prev, {
+      id: taskId,
+      type: 'upload',
+      label: `Converting "${album.name}" to MP3`,
+      progress: 0,
+      status: 'pending'
+    }]);
+
+    try {
+      const flacTracks = album.bestTracks.filter(t => (t.format || '').toLowerCase() === 'flac');
+      const total = flacTracks.length;
+      let completed = 0;
+
+      // Ensure worker is ready before starting the batch
+      const checkWorkerReady = async (attempts = 0): Promise<void> => {
+        if (attempts > 50) throw new Error('Conversion engine failed to initialize (timeout)');
+        
+        const isReady = await new Promise<boolean>((resolve) => {
+          const worker = conversionWorkerRef.current;
+          if (!worker) return resolve(false);
+          
+          const id = `ready-check-${Date.now()}`;
+          const handler = (e: MessageEvent) => {
+            const { type, data } = e.data;
+            if (type === 'encodeMp3Error' && data.id === id && data.error === 'lamejs not loaded') {
+              worker.removeEventListener('message', handler);
+              resolve(false);
+            } else if (type === 'ready-confirmed' || (type === 'encodeMp3Error' && data.id === id)) {
+              // If we get any other error, it means the function at least ran
+              worker.removeEventListener('message', handler);
+              resolve(true);
+            }
+          };
+          worker.addEventListener('message', handler);
+          worker.postMessage({ type: 'check-ready', data: { id } });
+          setTimeout(() => {
+            worker.removeEventListener('message', handler);
+            resolve(false);
+          }, 100);
+        });
+
+        if (!isReady) {
+          await new Promise(r => setTimeout(r, 100));
+          return checkWorkerReady(attempts + 1);
+        }
+      };
+
+      await checkWorkerReady();
+
+      for (const track of flacTracks) {
+        updateTask(taskId, { 
+          progress: Math.round((completed / total) * 100),
+          message: `Processing "${track.title}"...`
+        });
+
+        // 1. Fetch FLAC blob
+        const res = await fetch(track.url);
+        const flacBlob = await res.blob();
+
+        // 2. Decode FLAC
+        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const arrayBuffer = await flacBlob.arrayBuffer();
+        const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+        
+        const sampleRate = audioBuffer.sampleRate;
+        const leftChannel = audioBuffer.getChannelData(0);
+        const rightChannel = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : new Float32Array(leftChannel.length);
+
+        // 3. Encode to MP3 using persistent worker
+        const mp3Buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+          const worker = conversionWorkerRef.current;
+          if (!worker) {
+            reject(new Error('Conversion worker not initialized'));
+            return;
+          }
+
+          const id = `convert-${track.id}`;
+          
+          const handleMessage = (e: MessageEvent) => {
+            const { type, data } = e.data;
+            if (type === 'encodeMp3Result' && data.id === id) {
+              worker.removeEventListener('message', handleMessage);
+              resolve(data.buffer);
+            } else if (type === 'encodeMp3Error' && data.id === id) {
+              worker.removeEventListener('message', handleMessage);
+              reject(new Error(data.error));
+            }
+          };
+
+          worker.addEventListener('message', handleMessage);
+
+          const lBuffer = leftChannel.buffer.slice(0);
+          const rBuffer = rightChannel.buffer.slice(0);
+          
+          worker.postMessage({
+            type: 'encodeMp3',
+            data: {
+              id,
+              leftChannel: new Float32Array(lBuffer),
+              rightChannel: new Float32Array(rBuffer),
+              sampleRate,
+              bitrate
+            }
+          }, [lBuffer, rBuffer]);
+        });
+
+        const mp3Blob = new Blob([mp3Buffer], { type: 'audio/mpeg' });
+        const mp3File = new File([mp3Blob], `${track.title}.mp3`, { type: 'audio/mpeg' });
+
+        // 4. Calculate hash
+        const sha256Hex = await (async (blob: Blob): Promise<string> => {
+          const ab = await blob.arrayBuffer();
+          const hashBuffer = await crypto.subtle.digest('SHA-256', ab);
+          return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+        })(mp3File);
+
+        // 5. Check Blossom and Upload
+        const cleanServerUrl = connectionSettings.activeBlossomServer.replace(/\/+$/, '');
+        const fileUrl = `${cleanServerUrl}/${sha256Hex}`;
+        let uploadReport: import('./types').UploadReport | undefined;
+        let cdnUrl = fileUrl;
+
+        try {
+          const checkRes = await fetch(fileUrl, { method: 'HEAD' });
+          if (!checkRes.ok) {
+            uploadReport = await nostrClient.uploadToBlossom(mp3File, sha256Hex);
+            cdnUrl = uploadReport.url;
+          } else {
+            uploadReport = { url: fileUrl, server: cleanServerUrl, sha256: sha256Hex };
+          }
+        } catch (_) {
+          uploadReport = await nostrClient.uploadToBlossom(mp3File, sha256Hex);
+          cdnUrl = uploadReport.url;
+        }
+
+        // 6. Check Local DB and Publish
+        const allLocalTracks = await getAllTracks();
+        const existing = allLocalTracks.find(t => t.sha256 === sha256Hex && t.pubkey === userProfile.pubkey);
+        
+        if (!existing) {
+          const trackData = {
+            ...track,
+            url: cdnUrl,
+            size: mp3File.size,
+            bitrate: `${bitrate}kbps`,
+            sha256: sha256Hex,
+            format: 'mp3',
+            mime: 'audio/mpeg'
+          };
+          
+          await nostrClient.publishTrack(trackData, userProfile, uploadReport);
+        }
+
+        completed++;
+      }
+
+      completeTask(taskId, `Upgraded "${album.name}" to MP3!`);
+    } catch (err: any) {
+      console.error('FLAC conversion failed:', err);
+      failTask(taskId, err?.message || 'Conversion failed');
+    }
+  }, [userProfile, connectionSettings, connectionSettings.activeBlossomServer, updateTask, completeTask, failTask]);
+
 
   const handleEditPlaylistSave = useCallback((updatedPlaylist: Playlist) => {
     setPlaylists(prev => prev.map(p => p.id === updatedPlaylist.id ? updatedPlaylist : p));
@@ -2241,6 +2423,16 @@ export default function App() {
                   onTrackSelect={playTrack}
                   profiles={profiles}
                   onViewUserLibrary={handleViewUserLibrary}
+                  onOpenAlbum={handleNavigateToAlbum}
+                  onOpenArtist={handleNavigateToArtist}
+                  onPlayAlbum={handlePlayAlbum}
+                  onAddToQueue={handleAddToQueue}
+                  onCloneAlbum={handleCloneAlbum}
+                  onCloneArtist={handleCloneArtist}
+                  onBroadcastAlbum={handleBroadcastAlbum}
+                  onConvertFlacAlbum={handleConvertFlacAlbum}
+                  onPinAlbum={handlePinAlbum}
+                  musicalProfile={musicalProfile}
                   activeUsersPubkeys={activeUsersPubkeys}
                   followersCount={followersCount}
                   onToggleFollow={handleToggleFollow}
