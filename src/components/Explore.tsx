@@ -566,10 +566,11 @@ interface ExploreProps {
         </div>
 
         <div className="bg-[#12121A] rounded-2xl border border-white/5 overflow-hidden shadow-2xl relative">
-          <TrackList 
+          <TrackList
             tracks={drillDownTracks}
             currentTrack={currentTrack || null}
             isPlaying={!!isPlaying}
+            preserveOrder={true}
             onTrackSelect={onTrackSelect || (() => {})}
             onPlayNext={onPlayNext || (() => {})}
             onAddToQueue={onAddToQueue}

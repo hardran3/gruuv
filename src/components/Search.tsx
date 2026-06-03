@@ -483,6 +483,7 @@ const Search = memo(function Search({
             tracks={drillDownTracks}
             currentTrack={currentTrack}
             isPlaying={isPlaying}
+            preserveOrder={true}
             onTrackSelect={onTrackSelect}
             onPlayNext={onPlayNext}
             onAddToQueue={onAddToQueue}
