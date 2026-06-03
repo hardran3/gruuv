@@ -65,12 +65,17 @@ export default function App() {
   // High-speed O(1) lookup set for library presence badges
   const libraryPresence = useMemo(() => {
     const set = new Set<string>();
+    if (!userProfile?.pubkey) return set;
+
     tracks.forEach(t => {
-      if (t.sha256) set.add(t.sha256);
-      if (t.dTag && t.pubkey) set.add(`36787:${t.pubkey}:${t.dTag}`);
+      const isMine = t.pubkey === userProfile.pubkey || (t.seenPubkeys && t.seenPubkeys.includes(userProfile.pubkey));
+      if (isMine) {
+        if (t.sha256) set.add(t.sha256);
+        if (t.dTag && t.pubkey) set.add(`36787:${t.pubkey}:${t.dTag}`);
+      }
     });
     return set;
-  }, [tracks]);
+  }, [tracks, userProfile?.pubkey]);
 
   const [globalFollows, setGlobalFollows] = useState<Record<string, string[]>>(() => {
     try {
