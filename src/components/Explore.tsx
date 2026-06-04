@@ -56,6 +56,7 @@ interface ExploreProps {
   onPinArtist?: (artist: string) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
   libraryPresence?: Set<string>;
+  communityPresence?: Set<string>;
   }
 
   const Explore = memo(function Explore({
@@ -88,7 +89,8 @@ interface ExploreProps {
   onPinAlbum,
   onPinArtist,
   musicalProfile,
-  libraryPresence
+  libraryPresence,
+  communityPresence
   }: ExploreProps) {
 
 
@@ -649,7 +651,9 @@ interface ExploreProps {
                 onPinAlbum={onPinAlbum}
                 isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)}
                 libraryPresence={libraryPresence}
+                communityPresence={communityPresence}
                 />
+
             ))}
           </div>
         </section>
@@ -764,6 +768,7 @@ interface ExploreProps {
                 onBroadcast={onBroadcastAlbum}
                 userPubkey={userPubkey}
                 libraryPresence={libraryPresence}
+                communityPresence={communityPresence}
               />
             ))}
           </div>

@@ -80,6 +80,23 @@ export default function App() {
     return set;
   }, [tracks, userProfile?.pubkey]);
 
+  // High-speed O(1) lookup set for community library presence badges (orange)
+  const communityPresence = useMemo(() => {
+    const set = new Set<string>();
+    if (communityPubkeys.length === 0) return set;
+
+    const communitySet = new Set(communityPubkeys);
+    tracks.forEach(t => {
+      // Check if any uploader or "seer" of this track is in our followed list
+      const isCommunity = communitySet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.some(pk => communitySet.has(pk)));
+      if (isCommunity) {
+        if (t.sha256) set.add(t.sha256);
+        if (t.dTag && t.pubkey) set.add(`36787:${t.pubkey}:${t.dTag}`);
+      }
+    });
+    return set;
+  }, [tracks, communityPubkeys]);
+
   const [globalFollows, setGlobalFollows] = useState<Record<string, string[]>>(() => {
     try {
       return JSON.parse(localStorage.getItem('gruuv_global_follows_cache') || '{}');
@@ -2488,6 +2505,7 @@ export default function App() {
                   onPinArtist={handlePinArtist}
                   musicalProfile={musicalProfile}
                   libraryPresence={libraryPresence}
+                  communityPresence={communityPresence}
                 />
               </div>
 
@@ -2522,6 +2540,7 @@ export default function App() {
                   onPinArtist={handlePinArtist}
                   musicalProfile={musicalProfile}
                   libraryPresence={libraryPresence}
+                  communityPresence={communityPresence}
                 />
               </div>
 
@@ -2551,6 +2570,7 @@ export default function App() {
                   communityPubkeys={communityPubkeys}
                   userPubkey={userProfile?.pubkey}
                   libraryPresence={libraryPresence}
+                  communityPresence={communityPresence}
                 />
               </div>
 
@@ -2600,6 +2620,7 @@ export default function App() {
                   initialArtist={navArtist}
                   initialYear={navYear}
                   libraryPresence={libraryPresence}
+                  communityPresence={communityPresence}
                 />
               </div>
 

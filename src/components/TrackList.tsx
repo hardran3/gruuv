@@ -43,6 +43,7 @@ interface TrackListProps {
   isOtherUser?: boolean;
   preserveOrder?: boolean;
   libraryPresence?: Set<string>;
+  communityPresence?: Set<string>;
 }
 
 const TrackList = memo(function TrackList({
@@ -77,7 +78,8 @@ const TrackList = memo(function TrackList({
   musicalProfile,
   isOtherUser = false,
   preserveOrder = false,
-  libraryPresence
+  libraryPresence,
+  communityPresence
 }: TrackListProps) {
   // Trigger initial fetch if provided
   React.useEffect(() => {
@@ -532,10 +534,13 @@ const TrackList = memo(function TrackList({
                         <p className={`text-xs md:text-sm font-semibold truncate ${isCurrent ? 'text-orange-400' : 'text-zinc-100'}`}>
                           {track.title}
                         </p>
-                        {libraryPresence && (libraryPresence.has(track.sha256 || '') || (track.dTag && libraryPresence.has(`36787:${track.pubkey}:${track.dTag}`)) || track.pubkey === userPubkey) && (
+                        {libraryPresence && (libraryPresence.has(track.sha256 || '') || (track.dTag && libraryPresence.has(`36787:${track.pubkey}:${track.dTag}`)) || track.pubkey === userPubkey) ? (
                           <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" title="In Library" />
-                        )}
+                        ) : (communityPresence && (communityPresence.has(track.sha256 || '') || (track.dTag && communityPresence.has(`36787:${track.pubkey}:${track.dTag}`)))) ? (
+                          <CheckCircle2 className="w-3 h-3 text-orange-500 shrink-0" title="In Community Library" />
+                        ) : null}
                         <div className="flex items-center gap-1 px-1 py-0.5 bg-white/5 rounded text-[7px] font-black text-zinc-500 uppercase tracking-tighter shrink-0 border border-white/5">
+
                           <span>{normalizeFormat(track.format || '')}</span>
                           {track.bitrate && (
                             <>

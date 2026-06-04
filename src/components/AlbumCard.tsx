@@ -35,6 +35,7 @@ interface AlbumCardProps {
   onPinAlbum?: (title: string, artist: string) => void;
   isPinned?: boolean;
   libraryPresence?: Set<string>;
+  communityPresence?: Set<string>;
 }
 
 const AlbumCard = memo(function AlbumCard({
@@ -52,7 +53,8 @@ const AlbumCard = memo(function AlbumCard({
   isOtherUser,
   onPinAlbum,
   isPinned,
-  libraryPresence
+  libraryPresence,
+  communityPresence
 }: AlbumCardProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
@@ -103,14 +105,20 @@ const AlbumCard = memo(function AlbumCard({
     return Array.from(trackFormats.values()).some(state => state.hasFlac && !state.hasMp3);
   }, [album.tracks, album.availableFormats]);
 
-  const isInLibrary = useMemo(() => {
-    if (!libraryPresence) return false;
-    return album.tracks.some(t => 
-      libraryPresence.has(t.sha256 || '') || 
-      (t.dTag && libraryPresence.has(`36787:${t.pubkey}:${t.dTag}`)) ||
+  const libraryStatus = useMemo(() => {
+    const isPersonal = album.tracks.some(t => 
+      (libraryPresence && (libraryPresence.has(t.sha256 || '') || (t.dTag && libraryPresence.has(`36787:${t.pubkey}:${t.dTag}`)))) ||
       t.pubkey === userPubkey
     );
-  }, [album.tracks, libraryPresence, userPubkey]);
+    if (isPersonal) return 'personal';
+
+    const isCommunity = album.tracks.some(t => 
+      communityPresence && (communityPresence.has(t.sha256 || '') || (t.dTag && communityPresence.has(`36787:${t.pubkey}:${t.dTag}`)))
+    );
+    if (isCommunity) return 'community';
+
+    return 'none';
+  }, [album.tracks, libraryPresence, communityPresence, userPubkey]);
 
   return (
     <div className="group relative p-3 bg-[#16161E] rounded-2xl border border-white/5 hover:border-orange-500/30 transition-all text-left space-y-3 select-none shadow-lg flex flex-col">
@@ -180,9 +188,11 @@ const AlbumCard = memo(function AlbumCard({
                 >
                   {album.name}
                 </h4>
-                {isInLibrary && (
+                {libraryStatus === 'personal' ? (
                   <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" title="In Library" />
-                )}
+                ) : libraryStatus === 'community' ? (
+                  <CheckCircle2 className="w-3 h-3 text-orange-500 shrink-0" title="In Community Library" />
+                ) : null}
               </div>
               <div className="flex items-center gap-1.5 truncate">
                 <p className="text-[10px] text-zinc-400 font-bold truncate">

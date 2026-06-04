@@ -41,6 +41,7 @@ interface SocialFeedProps {
   communityPubkeys?: string[];
   userPubkey?: string;
   libraryPresence?: Set<string>;
+  communityPresence?: Set<string>;
 }
 
 const SocialFeed = memo(function SocialFeed({
@@ -66,7 +67,8 @@ const SocialFeed = memo(function SocialFeed({
   onToggleFollow,
   communityPubkeys = [],
   userPubkey,
-  libraryPresence
+  libraryPresence,
+  communityPresence
 }: SocialFeedProps) {
   const trackCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -287,6 +289,7 @@ const SocialFeed = memo(function SocialFeed({
                     onPinAlbum={onPinAlbum}
                     isPinned={musicalProfile?.pinnedAlbums.some((pa: any) => pa.title === album.name && pa.artist === album.artist)}
                     libraryPresence={libraryPresence}
+                    communityPresence={communityPresence}
                   />
                 ))}
               </div>

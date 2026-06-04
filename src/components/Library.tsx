@@ -77,6 +77,7 @@ interface LibraryProps {
   onPinAlbum?: (title: string, artist: string) => void;
   onPinArtist?: (artist: string) => void;
   libraryPresence?: Set<string>;
+  communityPresence?: Set<string>;
 }
 
 type LibraryTab = 'profile' | 'artists' | 'albums' | 'tracks' | 'playlists';
@@ -128,7 +129,8 @@ const LibraryView = memo(function LibraryView({
   onPinTrack,
   onPinAlbum,
   onPinArtist,
-  libraryPresence
+  libraryPresence,
+  communityPresence
 }: LibraryProps) {
   const [activeTab, setActiveTab] = useState<LibraryTab>('profile');
   const [previousTab, setPreviousTab] = useState<LibraryTab | null>(null);
@@ -822,6 +824,7 @@ const LibraryView = memo(function LibraryView({
                     musicalProfile={localMusicalProfile}
                     isOtherUser={isOtherUser}
                     libraryPresence={libraryPresence}
+                    communityPresence={communityPresence}
                   />
                   <div ref={sentinelRef} className="h-4 w-full" />
                 </div>
@@ -879,6 +882,7 @@ const LibraryView = memo(function LibraryView({
                           onPinAlbum={onPinAlbum}
                           isPinned={localMusicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)}
                           libraryPresence={libraryPresence}
+                          communityPresence={communityPresence}
                         />
                       ))}
                     </div>
@@ -953,6 +957,7 @@ const LibraryView = memo(function LibraryView({
                           onPinAlbum={onPinAlbum}
                           isPinned={true}
                           libraryPresence={libraryPresence}
+                          communityPresence={communityPresence}
                         />
                       ))}
                     </div>
@@ -994,6 +999,7 @@ const LibraryView = memo(function LibraryView({
                         onPinTrack={onPinTrack}
                         musicalProfile={localMusicalProfile || musicalProfile}
                         libraryPresence={libraryPresence}
+                        communityPresence={communityPresence}
                         />
                     </div>
                   </div>
@@ -1129,6 +1135,7 @@ const LibraryView = memo(function LibraryView({
                     onPinAlbum={onPinAlbum}
                     isPinned={localMusicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)}
                     libraryPresence={libraryPresence}
+                    communityPresence={communityPresence}
                   />
                 ))}
               </div>

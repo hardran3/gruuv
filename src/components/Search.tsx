@@ -57,6 +57,7 @@ interface SearchProps {
   onPinArtist?: (artist: string) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
   libraryPresence?: Set<string>;
+  communityPresence?: Set<string>;
 }
 
 type SearchTab = 'artists' | 'albums' | 'playlists';
@@ -90,7 +91,8 @@ const Search = memo(function Search({
   onPinAlbum,
   onPinArtist,
   musicalProfile,
-  libraryPresence
+  libraryPresence,
+  communityPresence
 }: SearchProps) {
   const [activeTab, setActiveTab] = useState<SearchTab>('artists');
   const [drillDownView, setDrillDownView] = useState<{ type: 'album' | 'artist'; value: string; year?: string | null } | null>(null);
@@ -504,6 +506,7 @@ const Search = memo(function Search({
             showAlbumHeaders={drillDownView.type === 'artist'}
             audioSettings={audioSettings}
             libraryPresence={libraryPresence}
+            communityPresence={communityPresence}
           />
         </div>
       </div>
@@ -686,6 +689,7 @@ const Search = memo(function Search({
                 onPinTrack={onPinTrack}
                 musicalProfile={musicalProfile}
                 libraryPresence={libraryPresence}
+                communityPresence={communityPresence}
               />
             ))}
             {searchFilteredAlbums.length === 0 && !isSearchingNetwork && (
