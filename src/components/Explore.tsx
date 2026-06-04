@@ -120,9 +120,10 @@ interface ExploreProps {
     const updateCols = () => {
       const width = window.innerWidth;
       if (width < 640) setCols(2);
-      else if (width < 768) setCols(3);
-      else if (width < 1024) setCols(4);
-      else if (width < 1280) setCols(5);
+      else if (width < 900) setCols(3);
+      else if (width < 1150) setCols(3); // Left sidebar appears at 1024, stay at 3 to keep cards readable
+      else if (width < 1400) setCols(4);
+      else if (width < 1700) setCols(5);
       else setCols(6);
     };
 

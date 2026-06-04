@@ -932,7 +932,7 @@ const LibraryView = memo(function LibraryView({
             )}
 
             {activeTab === 'artists' && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 animate-fade-in">
+              <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 animate-fade-in">
                 {artists.map((artist, idx) => (
                   <div
                     key={`${artist.name}-${idx}`}
@@ -1028,7 +1028,7 @@ const LibraryView = memo(function LibraryView({
             )}
 
             {activeTab === 'albums' && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
                 {searchFilteredAlbums.map((album, idx) => (
                   <AlbumCard
                     key={`${album.name}-${album.artist}-${idx}`}
