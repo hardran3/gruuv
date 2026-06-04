@@ -77,6 +77,7 @@ interface LibraryProps {
   onPinTrack?: (track: Track) => void;
   onPinAlbum?: (title: string, artist: string) => void;
   onPinArtist?: (artist: string) => void;
+  onPinPlaylist?: (dTag: string) => void;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
 }
@@ -131,6 +132,7 @@ const LibraryView = memo(function LibraryView({
   onPinTrack,
   onPinAlbum,
   onPinArtist,
+  onPinPlaylist,
   libraryPresence,
   communityPresence
 }: LibraryProps) {
@@ -157,7 +159,9 @@ const LibraryView = memo(function LibraryView({
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   
   const [activeArtistMenu, setActiveArtistMenu] = useState<string | null>(null);
+  const [activePlaylistMenu, setActivePlaylistMenu] = useState<string | null>(null);
   const artistMenuRef = useRef<HTMLDivElement | null>(null);
+  const playlistMenuRef = useRef<HTMLDivElement | null>(null);
   const [activeVersionMenu, setActiveVersionMenu] = useState<boolean>(false);
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const versionMenuRef = useRef<HTMLDivElement | null>(null);
@@ -166,6 +170,9 @@ const LibraryView = memo(function LibraryView({
     const handleClickOutside = (e: MouseEvent) => {
       if (artistMenuRef.current && !artistMenuRef.current.contains(e.target as Node)) {
         setActiveArtistMenu(null);
+      }
+      if (playlistMenuRef.current && !playlistMenuRef.current.contains(e.target as Node)) {
+        setActivePlaylistMenu(null);
       }
       if (versionMenuRef.current && !versionMenuRef.current.contains(e.target as Node)) {
         setActiveVersionMenu(false);
@@ -755,6 +762,20 @@ const LibraryView = memo(function LibraryView({
                                       Import Artist
                                     </button>
                                   )}
+
+                                  {onPinArtist && selectedArtist && (
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onPinArtist(selectedArtist);
+                                        setActiveArtistMenu(null);
+                                      }}
+                                      className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5"
+                                    >
+                                      <Star className={`w-3.5 h-3.5 ${musicalProfile?.pinnedArtists.includes(selectedArtist) ? 'fill-current text-orange-500' : 'text-zinc-500'}`} />
+                                      {musicalProfile?.pinnedArtists.includes(selectedArtist) ? 'Unpin Artist' : 'Pin Artist to Profile'}
+                                    </button>
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -874,6 +895,75 @@ const LibraryView = memo(function LibraryView({
                           communityPresence={communityPresence}
                         />
                       ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Pinned Playlists */}
+                {musicalProfile?.pinnedPlaylists && musicalProfile.pinnedPlaylists.length > 0 && (
+                  <div className="space-y-4 animate-fade-in">
+                    <h3 className="text-sm font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 px-2">
+                      <Layers className="w-4 h-4 text-orange-500" />
+                      Pinned Playlists
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                      {playlists.filter(p => musicalProfile.pinnedPlaylists.includes(p.dTag || p.id)).map(playlist => {
+                        const creator = profiles[playlist.creator];
+                        const firstTrackWithImage = playlist.trackIds
+                          .map(id => {
+                            if (id.startsWith('36787:')) {
+                              const parts = id.split(':');
+                              return tracks.find(t => t.dTag === parts[2] && t.pubkey === parts[1] && !t.deleted);
+                            }
+                            const found = tracks.find(t => t.sha256 === id && !t.deleted);
+                            if (found) return found;
+                            return tracks.find(t => t.id === id && !t.deleted);
+                          })
+                          .find(t => t?.image);
+                        const playlistImage = playlist.image || firstTrackWithImage?.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300';
+
+                        return (
+                          <div
+                            key={`pinned-playlist-${playlist.id}`}
+                            className="group relative rounded-2xl border border-orange-500/20 bg-[#16161E] hover:bg-[#20202A] p-5 flex flex-col justify-between hover:border-orange-500/40 transition-all cursor-pointer shadow-lg select-none"
+                            onClick={() => onSelectPlaylist(playlist)}
+                          >
+                            <div className="flex gap-4">
+                              <img 
+                                src={playlistImage} 
+                                alt={playlist.title}
+                                className="w-16 h-16 rounded-xl object-cover border border-white/5 shadow-lg group-hover:scale-[1.02] transition-transform"
+                                referrerPolicy="no-referrer"
+                              />
+                              <div className="flex-1 min-w-0 space-y-1.5">
+                                <h4 className="font-display font-bold text-white text-base group-hover:text-orange-400 transition-colors truncate">
+                                  {playlist.title}
+                                </h4>
+                                <div className="flex items-center gap-1.5">
+                                  <img 
+                                    src={creator?.picture || `https://api.dicebear.com/7.x/bottts/svg?seed=${playlist.creator.slice(0, 8)}`}
+                                    className="w-4 h-4 rounded-full border border-white/10"
+                                    alt={creator?.name || 'User'}
+                                    referrerPolicy="no-referrer"
+                                  />
+                                  <p className="text-[10px] font-bold text-zinc-400 truncate">
+                                    {creator?.name || 'Anon'}
+                                  </p>
+                                </div>
+                              </div>
+                              {onPinPlaylist && !isOtherUser && (
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); onPinPlaylist(playlist.dTag || playlist.id); }}
+                                  className="p-1.5 bg-[#12121A] rounded-full text-orange-500 hover:text-rose-500 hover:bg-rose-500/10 shadow-lg shrink-0 h-fit transition-colors"
+                                  title="Unpin Playlist"
+                                >
+                                  <Star className="w-3.5 h-3.5 fill-current" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1161,9 +1251,52 @@ const LibraryView = memo(function LibraryView({
                           referrerPolicy="no-referrer"
                         />
                         <div className="flex-1 min-w-0 space-y-1.5">
-                          <h4 className="font-display font-bold text-white text-lg group-hover:text-orange-400 transition-colors truncate">
-                            {playlist.title}
-                          </h4>
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="font-display font-bold text-white text-lg group-hover:text-orange-400 transition-colors truncate">
+                              {playlist.title}
+                            </h4>
+                            {!isOtherUser && (
+                              <div className="relative" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActivePlaylistMenu(activePlaylistMenu === playlist.id ? null : playlist.id);
+                                  }}
+                                  className="p-1 rounded-lg text-zinc-600 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
+                                {activePlaylistMenu === playlist.id && (
+                                  <div className="absolute right-0 top-8 z-30 w-44 bg-[#1A1A24] border border-white/10 rounded-xl shadow-2xl py-1.5 overflow-hidden text-left animate-in fade-in slide-in-from-top-1">
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onPinPlaylist?.(playlist.dTag || playlist.id);
+                                        setActivePlaylistMenu(null);
+                                      }}
+                                      className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
+                                    >
+                                      <Star className={`w-3.5 h-3.5 ${musicalProfile?.pinnedPlaylists.includes(playlist.dTag || playlist.id) ? 'fill-current text-orange-500' : 'text-zinc-500'}`} />
+                                      {musicalProfile?.pinnedPlaylists.includes(playlist.dTag || playlist.id) ? 'Unpin from Profile' : 'Pin to Profile'}
+                                    </button>
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (confirm(`Are you sure you want to delete "${playlist.title}"?`)) {
+                                          onDeletePlaylist?.(playlist.id);
+                                        }
+                                        setActivePlaylistMenu(null);
+                                      }}
+                                      className="w-full px-3 py-2 text-xs text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      Delete Playlist
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
                           <p className="text-xs text-zinc-500 line-clamp-2 leading-relaxed">
                             {playlist.description || 'No description provided.'}
                           </p>

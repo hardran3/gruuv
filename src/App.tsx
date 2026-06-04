@@ -1933,7 +1933,13 @@ export default function App() {
       setShowLoginModal(true);
       return;
     }
-    const current = nostrClient.getMusicalProfile || { pubkey: userProfile.pubkey, pinnedTracks: [], pinnedAlbums: [], pinnedArtists: [] };
+    const current = nostrClient.getMusicalProfile || { 
+      pubkey: userProfile.pubkey, 
+      pinnedTracks: [], 
+      pinnedAlbums: [], 
+      pinnedArtists: [],
+      pinnedPlaylists: []
+    };
     const trackId = track.dTag ? `36787:${track.pubkey}:${track.dTag}` : track.id;
     const isPinned = current.pinnedTracks.includes(trackId);
     
@@ -1949,7 +1955,13 @@ export default function App() {
       setShowLoginModal(true);
       return;
     }
-    const current = nostrClient.getMusicalProfile || { pubkey: userProfile.pubkey, pinnedTracks: [], pinnedAlbums: [], pinnedArtists: [] };
+    const current = nostrClient.getMusicalProfile || { 
+      pubkey: userProfile.pubkey, 
+      pinnedTracks: [], 
+      pinnedAlbums: [], 
+      pinnedArtists: [],
+      pinnedPlaylists: []
+    };
     const isPinned = current.pinnedAlbums.some(a => a.title === title && a.artist === artist);
     
     const newProfile = {
@@ -1966,7 +1978,13 @@ export default function App() {
       setShowLoginModal(true);
       return;
     }
-    const current = nostrClient.getMusicalProfile || { pubkey: userProfile.pubkey, pinnedTracks: [], pinnedAlbums: [], pinnedArtists: [] };
+    const current = nostrClient.getMusicalProfile || { 
+      pubkey: userProfile.pubkey, 
+      pinnedTracks: [], 
+      pinnedAlbums: [], 
+      pinnedArtists: [],
+      pinnedPlaylists: []
+    };
     const isPinned = current.pinnedArtists.includes(artist);
     
     const newProfile = {
@@ -1974,6 +1992,29 @@ export default function App() {
       pinnedArtists: isPinned 
         ? current.pinnedArtists.filter(a => a !== artist)
         : [...current.pinnedArtists, artist]
+    };
+    nostrClient.publishMusicalProfile(newProfile);
+  }, [userProfile]);
+
+  const handlePinPlaylist = useCallback((dTag: string) => {
+    if (!userProfile?.pubkey) {
+      setShowLoginModal(true);
+      return;
+    }
+    const current = nostrClient.getMusicalProfile || { 
+      pubkey: userProfile.pubkey, 
+      pinnedTracks: [], 
+      pinnedAlbums: [], 
+      pinnedArtists: [],
+      pinnedPlaylists: []
+    };
+    const isPinned = current.pinnedPlaylists.includes(dTag);
+    
+    const newProfile = {
+      ...current,
+      pinnedPlaylists: isPinned 
+        ? current.pinnedPlaylists.filter(id => id !== dTag)
+        : [...current.pinnedPlaylists, dTag]
     };
     nostrClient.publishMusicalProfile(newProfile);
   }, [userProfile]);
@@ -2502,6 +2543,7 @@ export default function App() {
                   onPinTrack={handlePinTrack}
                   onPinAlbum={handlePinAlbum}
                   onPinArtist={handlePinArtist}
+                  onPinPlaylist={handlePinPlaylist}
                   musicalProfile={musicalProfile}
                   libraryPresence={libraryPresence}
                   communityPresence={communityPresence}
@@ -2538,6 +2580,7 @@ export default function App() {
                   onPinTrack={handlePinTrack}
                   onPinAlbum={handlePinAlbum}
                   onPinArtist={handlePinArtist}
+                  onPinPlaylist={handlePinPlaylist}
                   musicalProfile={musicalProfile}
                   libraryPresence={libraryPresence}
                   communityPresence={communityPresence}
@@ -2564,6 +2607,7 @@ export default function App() {
                   onBroadcastAlbum={handleBroadcastAlbum}
                   onConvertFlacAlbum={handleConvertFlacAlbum}
                   onPinAlbum={handlePinAlbum}
+                  onPinPlaylist={handlePinPlaylist}
                   musicalProfile={musicalProfile}
                   activeUsersPubkeys={activeUsersPubkeys}
                   followersCount={followersCount}
@@ -2593,6 +2637,7 @@ export default function App() {
                   onPinTrack={handlePinTrack}
                   onPinAlbum={handlePinAlbum}
                   onPinArtist={handlePinArtist}
+                  onPinPlaylist={handlePinPlaylist}
                   isOtherUser={!!viewingPubkey}
                   currentTrack={currentTrack}
                   isPlaying={isPlaying}
@@ -2666,6 +2711,7 @@ export default function App() {
                     onPlayAlbum={handlePlayAlbum}
                     audioSettings={connectionSettings.audioSettings}
                     onPinTrack={handlePinTrack}
+                    onPinPlaylist={handlePinPlaylist}
                     musicalProfile={musicalProfile}
                     libraryPresence={libraryPresence}
                   />

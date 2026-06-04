@@ -4,7 +4,7 @@
  */
 
 import { memo } from 'react';
-import { Play, Layers, MessageSquare, ArrowLeft, Trash2, Heart, ExternalLink, Globe, Pencil } from 'lucide-react';
+import { Play, Layers, MessageSquare, ArrowLeft, Trash2, Heart, ExternalLink, Globe, Pencil, Star } from 'lucide-react';
 import { Track, Playlist, AudioSettings } from '../types';
 import TrackList from './TrackList';
 
@@ -36,6 +36,7 @@ interface PlaylistDetailsProps {
   userPubkey?: string;
   audioSettings?: AudioSettings;
   onPinTrack?: (track: Track) => void;
+  onPinPlaylist?: (dTag: string) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
   libraryPresence?: Set<string>;
 }
@@ -68,6 +69,7 @@ const PlaylistDetails = memo(function PlaylistDetails({
   userPubkey,
   audioSettings,
   onPinTrack,
+  onPinPlaylist,
   musicalProfile,
   libraryPresence
 }: PlaylistDetailsProps) {
@@ -181,13 +183,23 @@ const PlaylistDetails = memo(function PlaylistDetails({
               {onEditPlaylist && userPubkey === playlist.creator && (
                 <button
                   onClick={() => onEditPlaylist(playlist)}
-                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white border border-white/10 transition-all cursor-pointer group"
-                  title="Edit Playlist Info"
+                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white border border-white/10 transition-all cursor-pointer"
+                  title="Edit Playlist"
                 >
                   <Pencil className="w-4 h-4" />
                 </button>
               )}
+              {onPinPlaylist && userPubkey === playlist.creator && (
+                <button
+                  onClick={() => onPinPlaylist(playlist.dTag || playlist.id)}
+                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white border border-white/10 transition-all cursor-pointer"
+                  title={musicalProfile?.pinnedPlaylists.includes(playlist.dTag || playlist.id) ? 'Unpin from Profile' : 'Pin to Profile'}
+                >
+                  <Star className={`w-4 h-4 ${musicalProfile?.pinnedPlaylists.includes(playlist.dTag || playlist.id) ? 'fill-current text-orange-500' : ''}`} />
+                </button>
+              )}
               {onDeletePlaylist && userPubkey === playlist.creator && (
+
                 <button
                   onClick={() => {
                     if (confirm(`Are you sure you want to delete the playlist "${playlist.title}"? This will publish a deletion event to the network.`)) {

@@ -1451,12 +1451,14 @@ class NostrBlossomManager {
               const pinnedTracks = tags.filter((t: string[]) => t[0] === 'a' || t[0] === 'e').map((t: string[]) => t[1]);
               const pinnedAlbums = tags.filter((t: string[]) => t[0] === 'album' && t.length >= 3).map((t: string[]) => ({ title: t[1], artist: t[2] }));
               const pinnedArtists = tags.filter((t: string[]) => t[0] === 'artist' && t[1]).map((t: string[]) => t[1]);
+              const pinnedPlaylists = tags.filter((t: string[]) => t[0] === 'playlist' && t[1]).map((t: string[]) => t[1]);
 
               const profile: MusicalProfile = {
                 pubkey,
                 pinnedTracks,
                 pinnedAlbums,
-                pinnedArtists
+                pinnedArtists,
+                pinnedPlaylists
               };
 
               this.musicalProfiles[pubkey] = profile;
@@ -1526,6 +1528,10 @@ class NostrBlossomManager {
 
       profile.pinnedArtists.forEach(artist => {
         tags.push(['artist', artist]);
+      });
+
+      profile.pinnedPlaylists.forEach(dTag => {
+        tags.push(['playlist', dTag]);
       });
 
       return tags;
@@ -2448,11 +2454,9 @@ class NostrBlossomManager {
     // Passing non-ASCII filenames breaks server-side NIP-01 canonicalization on many backends.
 
     // Use purely ASCII-safe static content strings to avoid JSON serialization discrepancies
-    const contentStr = operation === 'delete' 
-      ? `Delete Blossom blob` 
-      : sha256Hex 
-        ? `Uploading ${sha256Hex}` 
-        : `Mirroring to Blossom`;
+    let contentStr = `Uploading ${sha256Hex || 'blob'}`;
+    if (operation === 'delete') contentStr = `Delete Blossom blob`;
+    if (operation === 'mirror') contentStr = `Mirroring to Blossom`;
 
     const authEvent = {
       kind: 24242,
@@ -2611,14 +2615,14 @@ class NostrBlossomManager {
     const mirrorUrl = `${cleanServerUrl}/mirror`;
 
     const performRequest = async (method: 'PUT' | 'POST', prefix: 'Nostr ' | 'Blossom ') => {
-      // BUD-01/04: authorization header for mirroring MUST be a Kind 24242 event with 't' tag set to 'upload'
+      // BUD-01/04: authorization header for mirroring MUST be a Kind 24242 event with 't' tag set to 'mirror'
       const authHeader = await this.getBlossomAuthHeader(
-        'upload', 
-        sha256Hex, 
-        cleanServerUrl, 
-        size ? ({ size } as any) : undefined, 
-        tempPrivKey, 
-        method, 
+        'mirror',
+        sha256Hex,
+        cleanServerUrl,
+        size ? ({ size } as any) : undefined,
+        tempPrivKey,
+        method,
         mirrorUrl
       );
       const header = authHeader.replace(/^Nostr /, prefix);

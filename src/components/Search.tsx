@@ -56,6 +56,7 @@ interface SearchProps {
   onPinTrack?: (track: Track) => void;
   onPinAlbum?: (title: string, artist: string) => void;
   onPinArtist?: (artist: string) => void;
+  onPinPlaylist?: (dTag: string) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
@@ -92,6 +93,7 @@ const Search = memo(function Search({
   onPinTrack,
   onPinAlbum,
   onPinArtist,
+  onPinPlaylist,
   musicalProfile,
   libraryPresence,
   communityPresence
@@ -376,6 +378,34 @@ const Search = memo(function Search({
                             </button>
                           )}
 
+                          {onPinArtist && drillDownView.type === 'artist' && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPinArtist(title);
+                                setActiveMenu(null);
+                              }}
+                              className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5"
+                            >
+                              <Star className={`w-3.5 h-3.5 ${musicalProfile?.pinnedArtists.includes(title) ? 'fill-current text-orange-500' : 'text-zinc-500'}`} />
+                              {musicalProfile?.pinnedArtists.includes(title) ? 'Unpin Artist' : 'Pin Artist to Profile'}
+                            </button>
+                          )}
+
+                          {onPinAlbum && drillDownView.type === 'album' && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPinAlbum(title, artistOfAlbum || '');
+                                setActiveMenu(null);
+                              }}
+                              className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5"
+                            >
+                              <Star className={`w-3.5 h-3.5 ${musicalProfile?.pinnedAlbums.some(a => a.title === title && a.artist === (artistOfAlbum || '')) ? 'fill-current text-orange-500' : 'text-zinc-500'}`} />
+                              {musicalProfile?.pinnedAlbums.some(a => a.title === title && a.artist === (artistOfAlbum || '')) ? 'Unpin Album' : 'Pin Album to Profile'}
+                            </button>
+                          )}
+
                           {onBroadcastAlbum && drillDownView.type === 'album' && userPubkey && drillDownTracks.some(t => t.pubkey === userPubkey) && (
                             <button
                               onClick={async (e) => {
@@ -646,6 +676,19 @@ const Search = memo(function Search({
                               <Plus className="w-3.5 h-3.5 text-zinc-500" />
                               Add to Queue
                             </button>
+                            {onPinArtist && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onPinArtist(artist.name);
+                                  setActiveMenu(null);
+                                }}
+                                className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5"
+                              >
+                                <Star className={`w-3.5 h-3.5 ${musicalProfile?.pinnedArtists.includes(artist.name) ? 'fill-current text-orange-500' : 'text-zinc-500'}`} />
+                                {musicalProfile?.pinnedArtists.includes(artist.name) ? 'Unpin Artist' : 'Pin Artist to Profile'}
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -689,6 +732,7 @@ const Search = memo(function Search({
                 userPubkey={userPubkey}
                 audioSettings={audioSettings}
                 onPinTrack={onPinTrack}
+                onPinAlbum={onPinAlbum}
                 musicalProfile={musicalProfile}
                 libraryPresence={libraryPresence}
                 communityPresence={communityPresence}
@@ -731,9 +775,39 @@ const Search = memo(function Search({
                       )}
                     </div>
                     <div className="flex-1 min-w-0 space-y-1.5">
-                      <h4 className="font-display font-bold text-white text-lg group-hover:text-orange-400 transition-colors truncate">
-                        {playlist.title}
-                      </h4>
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="font-display font-bold text-white text-lg group-hover:text-orange-400 transition-colors truncate">
+                          {playlist.title}
+                        </h4>
+                        {userPubkey && (
+                          <div className="relative" onClick={(e) => e.stopPropagation()} ref={activeMenu === playlist.id ? menuRef : null}>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveMenu(activeMenu === playlist.id ? null : playlist.id);
+                              }}
+                              className="p-1 rounded-lg text-zinc-600 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                            {activeMenu === playlist.id && (
+                              <div className="absolute right-0 top-8 z-30 w-44 bg-[#1A1A24] border border-white/10 rounded-xl shadow-2xl py-1.5 overflow-hidden text-left animate-in fade-in slide-in-from-top-1">
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onPinPlaylist?.(playlist.dTag || playlist.id);
+                                    setActiveMenu(null);
+                                  }}
+                                  className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
+                                >
+                                  <Star className={`w-3.5 h-3.5 ${musicalProfile?.pinnedPlaylists.includes(playlist.dTag || playlist.id) ? 'fill-current text-orange-500' : 'text-zinc-500'}`} />
+                                  {musicalProfile?.pinnedPlaylists.includes(playlist.dTag || playlist.id) ? 'Unpin from Profile' : 'Pin to Profile'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                       <p className="text-xs text-zinc-500 line-clamp-2 leading-relaxed">
                         {playlist.description || 'No description provided.'}
                       </p>

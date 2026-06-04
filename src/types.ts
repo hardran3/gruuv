@@ -177,6 +177,7 @@ export interface MusicalProfile {
   pinnedTracks: string[]; // List of track references (36787:<pubkey>:<d-tag> or just dTag/ID)
   pinnedAlbums: Array<{ title: string, artist: string }>;
   pinnedArtists: string[];
+  pinnedPlaylists: string[]; // List of playlist d-tags
 }
 
 export interface AlbumGroup {

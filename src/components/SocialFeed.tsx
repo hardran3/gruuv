@@ -35,6 +35,7 @@ interface SocialFeedProps {
   onBroadcastAlbum?: (name: string, artist: string) => Promise<void>;
   onConvertFlacAlbum?: (album: AlbumGroup) => void;
   onPinAlbum?: (title: string, artist: string) => void;
+  onPinPlaylist?: (dTag: string) => void;
   musicalProfile?: any;
   activeUsersPubkeys?: string[];
   followersCount?: Record<string, number>;

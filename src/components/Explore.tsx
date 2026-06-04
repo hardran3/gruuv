@@ -55,6 +55,7 @@ interface ExploreProps {
   onPinTrack?: (track: Track) => void;
   onPinAlbum?: (title: string, artist: string) => void;
   onPinArtist?: (artist: string) => void;
+  onPinPlaylist?: (dTag: string) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
@@ -90,6 +91,7 @@ interface ExploreProps {
   onPinTrack,
   onPinAlbum,
   onPinArtist,
+  onPinPlaylist,
   musicalProfile,
   libraryPresence,
   communityPresence
@@ -470,6 +472,34 @@ interface ExploreProps {
                             >
                               <Plus className="w-3.5 h-3.5 text-zinc-500" />
                               Import Album
+                            </button>
+                          )}
+
+                          {onPinArtist && drillDownView.type === 'artist' && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPinArtist(title);
+                                setActiveMenu(null);
+                              }}
+                              className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5"
+                            >
+                              <Star className={`w-3.5 h-3.5 ${musicalProfile?.pinnedArtists.includes(title) ? 'fill-current text-orange-500' : 'text-zinc-500'}`} />
+                              {musicalProfile?.pinnedArtists.includes(title) ? 'Unpin Artist' : 'Pin Artist to Profile'}
+                            </button>
+                          )}
+
+                          {onPinAlbum && drillDownView.type === 'album' && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPinAlbum(title, artistOfAlbum || '');
+                                setActiveMenu(null);
+                              }}
+                              className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5"
+                            >
+                              <Star className={`w-3.5 h-3.5 ${musicalProfile?.pinnedAlbums.some(a => a.title === title && a.artist === (artistOfAlbum || '')) ? 'fill-current text-orange-500' : 'text-zinc-500'}`} />
+                              {musicalProfile?.pinnedAlbums.some(a => a.title === title && a.artist === (artistOfAlbum || '')) ? 'Unpin Album' : 'Pin Album to Profile'}
                             </button>
                           )}
 
