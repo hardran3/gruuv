@@ -69,10 +69,22 @@ const Sidebar = memo(function Sidebar({
 
   const [tickerIndex, setTickerIndex] = useState(0);
   
-  // Clean up social feed for the ticker - Only show "Groove" activity (people listening to known tracks)
+  // Clean up social feed for the ticker - Only show the LATEST "Groove" activity for each user
   const tickerEvents = useMemo(() => {
-    return statusHistory
-      .filter(s => s.pubkey !== userPubkey)
+    // 1. Filter out self
+    const others = statusHistory.filter(s => s.pubkey !== userPubkey);
+    
+    // 2. Keep only the latest status per pubkey
+    const latestPerUser = new Map<string, import('../types').UserStatus>();
+    others.forEach(status => {
+      const existing = latestPerUser.get(status.pubkey);
+      if (!existing || status.createdAt > existing.createdAt) {
+        latestPerUser.set(status.pubkey, status);
+      }
+    });
+
+    // 3. Filter for "Groove" activity (known tracks)
+    return Array.from(latestPerUser.values())
       .filter(status => {
         const potentialLinks = status.links || (status.link ? [status.link] : []);
         return tracks.some(t => {
@@ -87,6 +99,7 @@ const Sidebar = memo(function Sidebar({
           });
         });
       })
+      .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, 10);
   }, [statusHistory, userPubkey, tracks]);
 
