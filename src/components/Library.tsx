@@ -205,6 +205,30 @@ const LibraryView = memo(function LibraryView({
       : [];
   }, [tracks, activeUserPubkey, userProfile?.pubkey, libraryMode, communityPubkeys]);
 
+  const libraryStats = useMemo(() => {
+    const pubkey = activeUserPubkey || userProfile?.pubkey;
+    if (!pubkey) return { artists: 0, albums: 0, tracks: 0 };
+
+    // We want the total personal library of the target user, NOT affected by libraryMode toggle
+    const targetSet = new Set([pubkey]);
+    
+    const userTracks = tracks.filter(t => 
+      !t.deleted && (targetSet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.some(pk => targetSet.has(pk))))
+    );
+
+    const userAlbums = albums.filter(a => 
+      a.pubkeys.some(pk => targetSet.has(pk)) || a.tracks.some(t => targetSet.has(t.pubkey))
+    );
+
+    const uniqueArtists = new Set(userAlbums.map(a => (a.artist || '').toLowerCase().trim())).size;
+
+    return {
+      artists: uniqueArtists,
+      albums: userAlbums.length,
+      tracks: userTracks.length
+    };
+  }, [tracks, albums, activeUserPubkey, userProfile?.pubkey]);
+
   const observerRef = useRef<IntersectionObserver | null>(null);
   const sentinelRef = useCallback((node: HTMLDivElement | null) => {
     if (observerRef.current) {
@@ -796,7 +820,7 @@ const LibraryView = memo(function LibraryView({
                   <div className="text-center relative z-10">
                     <h2 className="text-2xl font-black text-white tracking-tight">{userProfile?.name || 'Musical Profile'}</h2>
                     <p className="text-zinc-500 font-mono text-xs mt-1">
-                      {musicalProfile?.pinnedArtists?.length || 0} Artists • {musicalProfile?.pinnedAlbums?.length || 0} Albums • {musicalProfile?.pinnedTracks?.length || 0} Tracks
+                      {libraryStats.artists} Artists • {libraryStats.albums} Albums • {libraryStats.tracks} Tracks
                     </p>
                   </div>
                 </div>
