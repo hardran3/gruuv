@@ -62,7 +62,7 @@ interface SearchProps {
   communityPresence?: Set<string>;
 }
 
-type SearchTab = 'artists' | 'albums' | 'playlists';
+type SearchTab = 'artists' | 'albums' | 'playlists' | 'tracks';
 
 const Search = memo(function Search({
   isActive,
@@ -131,7 +131,7 @@ const Search = memo(function Search({
   }, []);
 
   const searchFilteredTracks = useMemo(() => {
-    if (!isActive || !deferredSearchQuery) return [];
+    if (!isActive || !deferredSearchQuery || deferredSearchQuery.trim().length < 3) return [];
     const query = deferredSearchQuery.toLowerCase().trim();
     return tracks.filter(t => 
       !t.deleted && (
@@ -266,6 +266,7 @@ const Search = memo(function Search({
     { id: 'artists', label: 'Artists', icon: Users },
     { id: 'albums', label: 'Albums', icon: Disc },
     { id: 'playlists', label: 'Playlists', icon: Layers },
+    { id: 'tracks', label: 'Tracks', icon: Music },
   ];
 
   if (drillDownView) {
@@ -846,6 +847,56 @@ const Search = memo(function Search({
                   </p>
                   <p className="text-[10px] text-zinc-600 font-bold uppercase tracking-widest">
                     {searchQuery ? "Try a different search term" : "Search for a playlist title or description"}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'tracks' && (
+          <div className="bg-[#12121A] rounded-2xl border border-white/5 overflow-hidden shadow-2xl relative animate-fade-in">
+            {searchFilteredTracks.length > 0 ? (
+              <TrackList 
+                tracks={searchFilteredTracks}
+                currentTrack={currentTrack}
+                isPlaying={isPlaying}
+                onTrackSelect={onTrackSelect}
+                onPlayNext={onPlayNext}
+                onAddToQueue={onAddToQueue}
+                onLike={onLike}
+                onZapClick={onZapClick}
+                playlists={playlists}
+                onAddTrackToPlaylist={onAddTrackToPlaylist}
+                onCloneTrack={onCloneTrack}
+                onBroadcastTrack={onBroadcastTrack}
+                onCloneAlbum={onCloneAlbum}
+                onCloneArtist={onCloneArtist}
+                onPlayAlbum={onPlayAlbum}
+                userPubkey={userPubkey}
+                showArtist={true}
+                showAlbum={true}
+                audioSettings={audioSettings}
+                onPinTrack={onPinTrack}
+                musicalProfile={musicalProfile}
+                libraryPresence={libraryPresence}
+                communityPresence={communityPresence}
+              />
+            ) : (
+              <div className="col-span-full py-24 text-center space-y-4">
+                <div className="w-16 h-16 bg-[#16161E] rounded-full flex items-center justify-center mx-auto border border-white/5 text-zinc-700">
+                  <Music className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-zinc-500 text-sm font-medium">
+                    {searchQuery.trim().length >= 3 
+                      ? `No tracks found matching "${searchQuery}"` 
+                      : "Type at least 3 characters to search tracks"}
+                  </p>
+                  <p className="text-[10px] text-zinc-600 font-bold uppercase tracking-widest">
+                    {searchQuery.trim().length >= 3 
+                      ? "Try a different search term" 
+                      : "Narrow your search to see results"}
                   </p>
                 </div>
               </div>
