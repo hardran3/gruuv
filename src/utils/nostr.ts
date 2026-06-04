@@ -2615,9 +2615,9 @@ class NostrBlossomManager {
     const mirrorUrl = `${cleanServerUrl}/mirror`;
 
     const performRequest = async (method: 'PUT' | 'POST', prefix: 'Nostr ' | 'Blossom ') => {
-      // BUD-01/04: authorization header for mirroring MUST be a Kind 24242 event with 't' tag set to 'mirror'
+      // BUD-01/04: authorization header for mirroring MUST be a Kind 24242 event with 't' tag set to 'upload'
       const authHeader = await this.getBlossomAuthHeader(
-        'mirror',
+        'upload',
         sha256Hex,
         cleanServerUrl,
         size ? ({ size } as any) : undefined,
