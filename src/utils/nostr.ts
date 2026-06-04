@@ -399,8 +399,8 @@ class NostrBlossomManager {
       subId,
       {
         authors: pubkeys,
-        kinds: [0, 10002, 10063],
-        limit: pubkeys.length * 3
+        kinds: [0, 10002, 10063, 30000, 30004],
+        limit: pubkeys.length * 5
       }
     ];
 
@@ -413,9 +413,10 @@ class NostrBlossomManager {
       }
     });
 
-    // 2. Query Discovery Relays (Defaults + Directory specialist)
+    // 2. Query Discovery Relays (Specialists + ALL Defaults)
     const discoveryRelays = [
       'wss://purplepag.es',
+      'wss://relay.nos.social',
       ...DEFAULT_RELAYS
     ];
 

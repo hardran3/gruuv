@@ -19,7 +19,8 @@ import {
   Loader,
   Plus,
   ArrowLeft,
-  Star
+  Star,
+  Clock
 } from 'lucide-react';
 import { Track, Playlist, NostrProfile, AudioSettings, MusicalProfile } from '../types';
 import TrackList from './TrackList';
@@ -209,7 +210,6 @@ const LibraryView = memo(function LibraryView({
     const pubkey = activeUserPubkey || userProfile?.pubkey;
     if (!pubkey) return { artists: 0, albums: 0, tracks: 0 };
 
-    // We want the total personal library of the target user, NOT affected by libraryMode toggle
     const targetSet = new Set([pubkey]);
     
     const userTracks = tracks.filter(t => 
@@ -228,6 +228,36 @@ const LibraryView = memo(function LibraryView({
       tracks: userTracks.length
     };
   }, [tracks, albums, activeUserPubkey, userProfile?.pubkey]);
+
+  const recentUserAlbums = useMemo(() => {
+    const pubkey = activeUserPubkey || userProfile?.pubkey;
+    if (!pubkey) return [];
+
+    const targetSet = new Set([pubkey]);
+    
+    // Filter to albums where the user has tracks
+    const userAlbums = albums.filter(a => 
+      a.pubkeys.some(pk => targetSet.has(pk)) || a.tracks.some(t => targetSet.has(t.pubkey))
+    );
+
+    // Calculate freshness for each album based on the user's tracks
+    const albumsWithTime = userAlbums.map(album => {
+      const userTracksInAlbum = album.tracks.filter(t => 
+        targetSet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.includes(pubkey))
+      );
+      const lastUpdated = userTracksInAlbum.length > 0 
+        ? Math.max(...userTracksInAlbum.map(t => t.createdAt))
+        : 0;
+      return { album, lastUpdated };
+    });
+
+    // Sort by latest update and take top 5
+    return albumsWithTime
+      .filter(aw => aw.lastUpdated > 0)
+      .sort((a, b) => b.lastUpdated - a.lastUpdated)
+      .map(aw => aw.album)
+      .slice(0, 5);
+  }, [albums, activeUserPubkey, userProfile?.pubkey]);
 
   const observerRef = useRef<IntersectionObserver | null>(null);
   const sentinelRef = useCallback((node: HTMLDivElement | null) => {
@@ -824,6 +854,36 @@ const LibraryView = memo(function LibraryView({
                     </p>
                   </div>
                 </div>
+
+                {/* Recently Added & Updated */}
+                {recentUserAlbums.length > 0 && (
+                  <div className="space-y-4 animate-fade-in">
+                    <h3 className="text-sm font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 px-2">
+                      <Clock className="w-4 h-4 text-orange-500" />
+                      Recently Added & Updated
+                    </h3>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                      {recentUserAlbums.map((album, idx) => (
+                        <AlbumCard
+                          key={`recent-${album.name}-${album.artist}-${idx}`}
+                          album={album}
+                          onPlay={onPlayAlbum || (() => {})}
+                          onQueue={onAddToQueue}
+                          onOpen={handleOpenAlbum}
+                          onClone={onCloneAlbum}
+                          onCloneArtist={onCloneArtist}
+                          onEdit={onEditAlbum}
+                          onBroadcast={onBroadcastAlbum}
+                          userPubkey={activeUserPubkey || userPubkey}
+                          isOtherUser={isOtherUser}
+                          onPinAlbum={onPinAlbum}
+                          isPinned={localMusicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)}
+                          libraryPresence={libraryPresence}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Pinned Artists */}
                 {musicalProfile?.pinnedArtists && musicalProfile.pinnedArtists.length > 0 && (

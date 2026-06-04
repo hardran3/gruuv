@@ -2198,6 +2198,8 @@ export default function App() {
     const pubkeys = new Set<string>();
     // Include current user in the community list so they can see their own status
     if (userProfile?.pubkey) pubkeys.add(userProfile.pubkey);
+    // CRITICAL: Include the user currently being viewed to ensure their metadata is prioritized
+    if (viewingPubkey) pubkeys.add(viewingPubkey);
 
     tracks.forEach(t => {
       if (!t.deleted && t.pubkey && t.pubkey !== 'local-user-pubkey') pubkeys.add(t.pubkey);
