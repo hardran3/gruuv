@@ -55,9 +55,11 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
   // Optimization: Use Maps for O(1) lookups instead of nested find()
   const titleAlbumArtistMap = new Map<string, AlbumGroup>();
   const titleArtistMap = new Map<string, AlbumGroup>();
-  const titleYearMap = new Map<string, AlbumGroup>();
   const titleImageMap = new Map<string, AlbumGroup>();
-  const yearImageMap = new Map<string, AlbumGroup>();
+  const titleYearMap = new Map<string, AlbumGroup>();
+  const titleMap = new Map<string, AlbumGroup>();
+
+  const genericTitles = new Set(['greatest hits', 'live', 'best of', 'unknown album', 'single', 'ep', 'remixes', 'deluxe edition', 'special edition', 'greatest hits vol. 1', 'greatest hits vol. 2', '']);
 
   activeTracks.forEach(track => {
     const title = (track.album || 'Unknown Album').trim();
@@ -67,23 +69,36 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
     const artist = (track.artist || '').trim();
 
     const titleKey = title.toLowerCase();
-    const yearKey = year.toLowerCase();
-    const imageKey = image.toLowerCase();
     const albumArtistKey = albumArtist.toLowerCase();
     const artistKey = artist.toLowerCase();
+    const imageKey = image.toLowerCase();
+    const yearKey = year.toLowerCase();
 
     const taaKey = `${titleKey}|${albumArtistKey}`;
     const taKey = `${titleKey}|${artistKey}`;
-    const tyKey = `${titleKey}|${yearKey}`;
     const tiKey = `${titleKey}|${imageKey}`;
-    const yiKey = `${yearKey}|${imageKey}`;
+    const tyKey = `${titleKey}|${yearKey}`;
+
+    const isGeneric = genericTitles.has(titleKey);
 
     // Find matching group using hierarchy
     let match: AlbumGroup | undefined;
 
+    // 1. Exact Album Artist match
     if (albumArtistKey) match = titleAlbumArtistMap.get(taaKey);
+    // 2. Exact Track Artist match
     if (!match && artistKey) match = titleArtistMap.get(taKey);
-    if (!match) match = titleYearMap.get(tyKey) || titleImageMap.get(tiKey) || yearImageMap.get(yiKey);
+    
+    // Fallbacks for Compilations missing albumArtist
+    // 3. Exact Cover Art match (very strong indicator even for generic titles)
+    if (!match && imageKey) match = titleImageMap.get(tiKey);
+
+    if (!match && !isGeneric) {
+      // 4. Exact Year match (only for unique titles)
+      if (yearKey) match = titleYearMap.get(tyKey);
+      // 5. Pure Title match (only for unique titles)
+      if (!match) match = titleMap.get(titleKey);
+    }
 
     if (!match) {
       match = {
@@ -104,27 +119,23 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
       groups.push(match);
       
       // Index the new group
-      if (title && albumArtist) titleAlbumArtistMap.set(taaKey, match);
-      if (title && artist) titleArtistMap.set(taKey, match);
-      if (title && year) titleYearMap.set(tyKey, match);
-      if (title && image) titleImageMap.set(tiKey, match);
-      if (year && image) yearImageMap.set(yiKey, match);
+      if (albumArtistKey) titleAlbumArtistMap.set(taaKey, match);
+      if (artistKey) titleArtistMap.set(taKey, match);
+      if (imageKey) titleImageMap.set(tiKey, match);
+      if (!isGeneric) {
+        if (yearKey) titleYearMap.set(tyKey, match);
+        titleMap.set(titleKey, match);
+      }
     }
 
     // Update metadata if missing
     if (!match.year && track.year) {
       match.year = track.year;
-      const newTyKey = `${titleKey}|${track.year.toLowerCase()}`;
-      const newYiKey = `${track.year.toLowerCase()}|${imageKey}`;
-      if (title && !titleYearMap.has(newTyKey)) titleYearMap.set(newTyKey, match);
-      if (image && !yearImageMap.has(newYiKey)) yearImageMap.set(newYiKey, match);
+      if (!isGeneric) titleYearMap.set(`${titleKey}|${track.year.toLowerCase().trim()}`, match);
     }
     if (!match.image && track.image) {
       match.image = track.image;
-      const newTiKey = `${titleKey}|${track.image.toLowerCase()}`;
-      const newYiKey = `${yearKey}|${track.image.toLowerCase()}`;
-      if (title && !titleImageMap.has(newTiKey)) titleImageMap.set(newTiKey, match);
-      if (year && !yearImageMap.has(newYiKey)) yearImageMap.set(newYiKey, match);
+      titleImageMap.set(`${titleKey}|${track.image.toLowerCase().trim()}`, match);
     }
     // Determine if the group represents a Compilation
     const trackIdentity = (albumArtist || track.artist || '').toLowerCase().trim();

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Play, Pause, Zap, Heart, Pencil, Plus, Clock, MoreVertical, Copy, Trash2, Radio, Loader, Share2, Disc, User, Layers, Star, CheckCircle2 } from 'lucide-react';
+import { Play, Pause, Zap, Heart, Pencil, Plus, Clock, MoreVertical, Copy, Trash2, Radio, Loader, Share2, Disc, User, Layers, Star, CheckCircle2, Tag } from 'lucide-react';
 import { Track, Playlist, AudioSettings } from '../types';
 import React, { useState, memo } from 'react';
 import * as nip19 from 'nostr-tools/nip19';
@@ -44,6 +44,7 @@ interface TrackListProps {
   preserveOrder?: boolean;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
+  onViewMetadata?: (track: Track) => void;
 }
 
 const TrackList = memo(function TrackList({
@@ -79,7 +80,8 @@ const TrackList = memo(function TrackList({
   isOtherUser = false,
   preserveOrder = false,
   libraryPresence,
-  communityPresence
+  communityPresence,
+  onViewMetadata
 }: TrackListProps) {
   // Trigger initial fetch if provided
   React.useEffect(() => {
@@ -695,6 +697,20 @@ const TrackList = memo(function TrackList({
                               >
                                 <Plus className="w-3.5 h-3.5 text-zinc-500" />
                                 Add to My Library
+                              </button>
+                            )}
+
+                            {onViewMetadata && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onViewMetadata(track);
+                                  setActiveMenuId(null);
+                                }}
+                                className="w-full px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white rounded-lg cursor-pointer flex items-center gap-2 transition-colors"
+                              >
+                                <Tag className="w-3.5 h-3.5 text-zinc-500" />
+                                View Metadata
                               </button>
                             )}
 

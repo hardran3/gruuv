@@ -26,6 +26,7 @@ import EditPlaylistModal from './components/EditPlaylistModal';
 import IdentityModal from './components/IdentityModal';
 import OnboardingModal from './components/OnboardingModal';
 import WelcomeModal from './components/WelcomeModal';
+import ViewMetadataModal from './components/ViewMetadataModal';
 import { nostrClient } from './utils/nostr';
 import { saveTrack, savePlaylist, deletePlaylist, getAllTracks, getAllPlaylists, saveProfile, saveProfilesBatch, getAllProfiles, saveTracksBatch, savePlaylistsBatch } from './utils/db';
 import { 
@@ -142,6 +143,8 @@ export default function App() {
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [editingAlbum, setEditingAlbum] = useState<{ name: string; artist: string; tracks?: Track[] } | null>(null);
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
+  const [viewMetadataTrack, setViewMetadataTrack] = useState<Track | null>(null);
+
   const [navAlbum, setNavAlbum] = useState<string | null>(null);
   const [navArtist, setNavArtist] = useState<string | null>(null);
   const [navYear, setNavYear] = useState<string | null>(null);
@@ -2544,6 +2547,7 @@ export default function App() {
                   onPinAlbum={handlePinAlbum}
                   onPinArtist={handlePinArtist}
                   onPinPlaylist={handlePinPlaylist}
+                  onViewMetadata={setViewMetadataTrack}
                   musicalProfile={musicalProfile}
                   libraryPresence={libraryPresence}
                   communityPresence={communityPresence}
@@ -2581,6 +2585,7 @@ export default function App() {
                   onPinAlbum={handlePinAlbum}
                   onPinArtist={handlePinArtist}
                   onPinPlaylist={handlePinPlaylist}
+                  onViewMetadata={setViewMetadataTrack}
                   musicalProfile={musicalProfile}
                   libraryPresence={libraryPresence}
                   communityPresence={communityPresence}
@@ -2608,6 +2613,7 @@ export default function App() {
                   onConvertFlacAlbum={handleConvertFlacAlbum}
                   onPinAlbum={handlePinAlbum}
                   onPinPlaylist={handlePinPlaylist}
+                  onViewMetadata={setViewMetadataTrack}
                   musicalProfile={musicalProfile}
                   activeUsersPubkeys={activeUsersPubkeys}
                   followersCount={followersCount}
@@ -2712,6 +2718,7 @@ export default function App() {
                     audioSettings={connectionSettings.audioSettings}
                     onPinTrack={handlePinTrack}
                     onPinPlaylist={handlePinPlaylist}
+                    onViewMetadata={setViewMetadataTrack}
                     musicalProfile={musicalProfile}
                     libraryPresence={libraryPresence}
                   />
@@ -3004,6 +3011,14 @@ export default function App() {
       {showWelcomeModal && (
         <WelcomeModal
           onClose={handleCloseWelcomeModal}
+        />
+      )}
+
+      {/* Read-Only Metadata Viewer Modal */}
+      {viewMetadataTrack && (
+        <ViewMetadataModal
+          track={viewMetadataTrack}
+          onClose={() => setViewMetadataTrack(null)}
         />
       )}
     </div>
