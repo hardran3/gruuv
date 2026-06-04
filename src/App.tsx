@@ -25,6 +25,7 @@ import EditAlbumModal from './components/EditAlbumModal';
 import EditPlaylistModal from './components/EditPlaylistModal';
 import IdentityModal from './components/IdentityModal';
 import OnboardingModal from './components/OnboardingModal';
+import WelcomeModal from './components/WelcomeModal';
 import { nostrClient } from './utils/nostr';
 import { saveTrack, savePlaylist, deletePlaylist, getAllTracks, getAllPlaylists, saveProfile, saveProfilesBatch, getAllProfiles, saveTracksBatch, savePlaylistsBatch } from './utils/db';
 import { 
@@ -52,6 +53,7 @@ export default function App() {
   const [viewingPubkey, setViewingPubkey] = useState<string | null>(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showWelcomeModal, setShowWelcomeModal] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [communityPubkeys, setCommunityPubkeys] = useState<string[]>([]);
   const [musicalProfile, setMusicalProfile] = useState<MusicalProfile | null>(null);
@@ -147,6 +149,14 @@ export default function App() {
   const [uploadGlobalStatus, setUploadGlobalStatus] = useState<'idle' | 'uploading' | 'success' | 'err'>('idle');
   const [uploadSelectedIndex, setUploadSelectedIndex] = useState<number>(-1);
   const isIdentityInitializedRef = useRef(false);
+
+  // Check for first-time welcome slideshow
+  useEffect(() => {
+    const welcomeSeen = localStorage.getItem('gruuv_welcome_seen');
+    if (!welcomeSeen) {
+      setShowWelcomeModal(true);
+    }
+  }, []);
 
   useEffect(() => {
     conversionWorkerRef.current = new Worker(new URL('./workers/upload.worker.ts', import.meta.url));
@@ -1611,6 +1621,11 @@ export default function App() {
     setShowOnboarding(false);
   }, []);
 
+  const handleCloseWelcomeModal = useCallback(() => {
+    localStorage.setItem('gruuv_welcome_seen', 'true');
+    setShowWelcomeModal(false);
+  }, []);
+
   const handleSelectPlaylistFromSidebar = useCallback((playlist: Playlist) => {
     setSelectedPlaylist(playlist);
     setActiveTab('playlist-detail');
@@ -2911,6 +2926,13 @@ export default function App() {
           userProfile={userProfile}
           onComplete={handleOnboardingComplete}
           onClose={() => setShowOnboarding(false)}
+        />
+      )}
+
+      {/* Welcome Slideshow Modal */}
+      {showWelcomeModal && (
+        <WelcomeModal
+          onClose={handleCloseWelcomeModal}
         />
       )}
     </div>

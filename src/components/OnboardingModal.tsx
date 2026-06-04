@@ -112,7 +112,7 @@ export default function OnboardingModal({
               <User className="w-8 h-8" />
             </div>
             <h2 className="text-2xl font-display font-black text-white">Welcome to Gruuv</h2>
-            <p className="text-sm text-zinc-500 font-medium">Let's set up your artist profile on the network.</p>
+            <p className="text-sm text-zinc-500 font-medium">Let's set up your user profile on the network.</p>
           </div>
 
           {/* Steps */}
@@ -133,7 +133,7 @@ export default function OnboardingModal({
           {step === 1 && (
             <div className="space-y-6 animate-slide-up">
               <div className="space-y-2">
-                <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest ml-1">Artist Name</label>
+                <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest ml-1">Display Name</label>
                 <input
                   type="text"
                   autoFocus
@@ -148,7 +148,7 @@ export default function OnboardingModal({
                 <textarea
                   value={about}
                   onChange={(e) => setAbout(e.target.value)}
-                  placeholder="Tell us about your music style..."
+                  placeholder="Tell us about your style..."
                   rows={3}
                   className="w-full bg-[#20202A] text-sm text-zinc-100 p-4 rounded-2xl border-none focus:ring-2 focus:ring-orange-500/50 outline-none transition-all font-semibold resize-none"
                 />
