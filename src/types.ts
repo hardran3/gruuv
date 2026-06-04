@@ -193,6 +193,8 @@ export interface AlbumGroup {
   maxBitrate?: number;
   bestVersion?: Track; // Best track for the "album" overall (e.g. first track's best version)
   pubkeys: string[]; // List of all publishers for this album
+  lastUpdated: number; // Max createdAt of any track in the album
+  pubkeyLastUpdated: Record<string, number>; // Max createdAt per pubkey for fast profile sorting
 }
 
 export interface AlbumVersion {

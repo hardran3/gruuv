@@ -26,6 +26,7 @@ import { AlbumGroup, normalizeFormat, sortTracks, groupTracksByVersion } from '.
 import AlbumCard from './AlbumCard';
 
 interface ExploreProps {
+  isActive: boolean;
   tracks: Track[];
   albums: AlbumGroup[];
   playlists: Playlist[];
@@ -60,6 +61,7 @@ interface ExploreProps {
   }
 
   const Explore = memo(function Explore({
+  isActive,
   tracks,
   albums,
   playlists,
@@ -152,9 +154,12 @@ interface ExploreProps {
 
   // Community Now Playing logic (Ephemeral session list)
   const nowPlayingAlbums = useMemo(() => {
+    if (!isActive || albums.length === 0 || !statusHistory || statusHistory.length === 0) return [];
+
     const activeTrackLinks = new Set<string>();
     const albumToLatestStatus = new Map<string, number>();
 
+    // Index all track links from current statuses
     statusHistory.forEach(status => {
       if (status.links) {
         status.links.forEach(link => activeTrackLinks.add(link));
@@ -162,25 +167,28 @@ interface ExploreProps {
     });
 
     const activeAlbums = albums.filter(album => {
-      const hasActiveTrack = album.tracks.some(track => 
-        activeTrackLinks.has(track.id) || 
-        (track.dTag && activeTrackLinks.has(`36787:${track.pubkey}:${track.dTag}`)) ||
-        (track.sha256 && activeTrackLinks.has(track.sha256))
-      );
+      // Find the newest status timestamp for ANY track in this album
+      let latestTime = 0;
+      const hasActiveTrack = album.tracks.some(track => {
+        const matches = activeTrackLinks.has(track.id) || 
+                       (track.dTag && activeTrackLinks.has(`36787:${track.pubkey}:${track.dTag}`)) ||
+                       (track.sha256 && activeTrackLinks.has(track.sha256));
+        
+        if (matches) {
+          // Efficiently find the latest timestamp for this match
+          statusHistory.forEach(s => {
+            const sLinks = s.links || [];
+            if (sLinks.includes(track.id) || 
+                (track.dTag && sLinks.includes(`36787:${track.pubkey}:${track.dTag}`)) ||
+                (track.sha256 && sLinks.includes(track.sha256))) {
+              if (s.createdAt > latestTime) latestTime = s.createdAt;
+            }
+          });
+        }
+        return matches;
+      });
 
       if (hasActiveTrack) {
-        let latestTime = 0;
-        statusHistory.forEach(s => {
-          const sLinks = s.links || [];
-          const matchesAlbum = album.tracks.some(t => 
-            sLinks.includes(t.id) || 
-            (t.dTag && sLinks.includes(`36787:${t.pubkey}:${t.dTag}`)) || 
-            (t.sha256 && sLinks.includes(t.sha256))
-          );
-          if (matchesAlbum && s.createdAt > latestTime) {
-            latestTime = s.createdAt;
-          }
-        });
         albumToLatestStatus.set(album.id, latestTime);
         return true;
       }
@@ -194,15 +202,17 @@ interface ExploreProps {
         return bTime - aTime;
       })
       .slice(0, cols);
-  }, [albums, statusHistory, cols]);
+  }, [albums, statusHistory, cols, isActive]);
 
   // Recently Added Artists logic
   const recentArtists = useMemo(() => {
+    if (!isActive || albums.length === 0) return [];
+
     const artistMap = new Map<string, { name: string; image: string; latest: number; count: number; images: string[] }>();
     
     albums.forEach(album => {
       const existing = artistMap.get(album.artist);
-      const latestTrackTime = Math.max(...album.tracks.map(t => t.createdAt));
+      const latestTrackTime = album.lastUpdated; // Performance: pre-calculated in worker
       
       if (!existing) {
         artistMap.set(album.artist, {
@@ -227,25 +237,25 @@ interface ExploreProps {
     return Array.from(artistMap.values())
       .sort((a, b) => b.latest - a.latest)
       .slice(0, cols * artistRows); 
-  }, [albums, cols]);
+  }, [albums, cols, isActive]);
 
   // Expanded Recent Albums
   const recentAlbums = useMemo(() => {
+    if (!isActive || albums.length === 0) return [];
+
     return [...albums]
-      .sort((a, b) => {
-        const aTime = Math.max(...a.tracks.map(t => t.createdAt));
-        const bTime = Math.max(...b.tracks.map(t => t.createdAt));
-        return bTime - aTime;
-      })
+      .sort((a, b) => b.lastUpdated - a.lastUpdated)
       .slice(0, visibleRecentCount); 
-  }, [albums, visibleRecentCount]);
+  }, [albums, visibleRecentCount, isActive]);
 
   const latestPlaylists = useMemo(() => {
+    if (!isActive || playlists.length === 0) return [];
+
     // Exactly one row of playlists
     return [...playlists]
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, cols); 
-  }, [playlists, cols]);
+  }, [playlists, cols, isActive]);
 
   const currentAlbumGroup = useMemo(() => {
     if (!drillDownView || drillDownView.type !== 'album') return null;

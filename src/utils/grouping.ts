@@ -19,6 +19,8 @@ export interface AlbumGroup {
   maxBitrate?: number;
   bestVersion?: Track; // Best track for the "album" overall (e.g. first track's best version)
   pubkeys: string[]; // List of all publishers for this album
+  lastUpdated: number; // Max createdAt of any track in the album
+  pubkeyLastUpdated: Record<string, number>; // Max createdAt per pubkey for fast profile sorting
 }
 
 export interface AlbumVersion {
@@ -95,7 +97,9 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
         count: 0,
         versions: [],
         availableFormats: [],
-        pubkeys: []
+        pubkeys: [],
+        lastUpdated: 0,
+        pubkeyLastUpdated: {}
       };
       groups.push(match);
       
@@ -127,6 +131,27 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
     const matchArtistLower = (match.artist || '').toLowerCase().trim();
     if (matchArtistLower !== trackIdentity && matchArtistLower !== 'various artists') {
       match.artist = 'Various Artists';
+    }
+
+    // Performance: Track freshness in background thread
+    if (track.createdAt > match.lastUpdated) {
+      match.lastUpdated = track.createdAt;
+    }
+    
+    // Per-pubkey freshness for fast profile activity sorting
+    const currentPubkeyTime = match.pubkeyLastUpdated[track.pubkey] || 0;
+    if (track.createdAt > currentPubkeyTime) {
+      match.pubkeyLastUpdated[track.pubkey] = track.createdAt;
+    }
+    // Also track "seen" pubkeys freshness
+    if (track.seenPubkeys) {
+      track.seenPubkeys.forEach(pk => {
+        if (!pk) return;
+        const seenPubkeyTime = match.pubkeyLastUpdated[pk] || 0;
+        if (track.createdAt > seenPubkeyTime) {
+          match.pubkeyLastUpdated[pk] = track.createdAt;
+        }
+      });
     }
 
     match.tracks.push(track);

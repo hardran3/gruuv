@@ -18,6 +18,7 @@ import { groupTracksIntoAlbums, AlbumGroup } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
 
 interface SocialFeedProps {
+  isActive: boolean;
   tracks: Track[];
   topTracks: Track[];
   userStatuses: Record<string, UserStatus>;
@@ -45,6 +46,7 @@ interface SocialFeedProps {
 }
 
 const SocialFeed = memo(function SocialFeed({
+  isActive,
   tracks,
   topTracks = [],
   userStatuses,
@@ -71,6 +73,8 @@ const SocialFeed = memo(function SocialFeed({
   communityPresence
 }: SocialFeedProps) {
   const trackCounts = useMemo(() => {
+    if (!isActive || tracks.length === 0) return {};
+
     const counts: Record<string, number> = {};
     tracks.forEach(t => {
       if (t.deleted) return;
@@ -238,6 +242,8 @@ const SocialFeed = memo(function SocialFeed({
 
         {/* FLAC-Only Converter Section */}
         {useMemo(() => {
+          if (!isActive || tracks.length === 0) return null;
+
           const albums = groupTracksIntoAlbums(tracks);
           const needsEnhancement = albums.filter(a => {
             // Fast check: if no FLACs, skip immediately

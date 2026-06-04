@@ -28,6 +28,7 @@ import { AlbumGroup, normalizeFormat, sortTracks, groupTracksByVersion } from '.
 import AlbumCard from './AlbumCard';
 
 interface SearchProps {
+  isActive: boolean;
   tracks: Track[];
   albums: AlbumGroup[];
   currentTrack: Track | null;
@@ -63,6 +64,7 @@ interface SearchProps {
 type SearchTab = 'artists' | 'albums' | 'playlists';
 
 const Search = memo(function Search({
+  isActive,
   tracks,
   albums,
   currentTrack,
@@ -127,7 +129,7 @@ const Search = memo(function Search({
   }, []);
 
   const searchFilteredTracks = useMemo(() => {
-    if (!deferredSearchQuery) return [];
+    if (!isActive || !deferredSearchQuery) return [];
     const query = deferredSearchQuery.toLowerCase().trim();
     return tracks.filter(t => 
       !t.deleted && (
@@ -137,16 +139,16 @@ const Search = memo(function Search({
         (t.genre && t.genre.toLowerCase().includes(query))
       )
     );
-  }, [tracks, deferredSearchQuery]);
+  }, [tracks, deferredSearchQuery, isActive]);
 
   const searchFilteredAlbums = useMemo(() => {
-    if (!deferredSearchQuery) return [];
+    if (!isActive || !deferredSearchQuery) return [];
     const query = deferredSearchQuery.toLowerCase().trim();
     return albums.filter(a => 
       a.name.toLowerCase().includes(query) ||
       a.artist.toLowerCase().includes(query)
     );
-  }, [albums, deferredSearchQuery]);
+  }, [albums, deferredSearchQuery, isActive]);
 
   const currentAlbumGroup = useMemo(() => {
     if (!drillDownView || drillDownView.type !== 'album') return null;

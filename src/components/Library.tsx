@@ -31,6 +31,7 @@ import { AlbumGroup, normalizeFormat, sortTracks } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
 
 interface LibraryProps {
+  isActive: boolean;
   tracks: Track[];
   albums: AlbumGroup[];
   playlists: Playlist[];
@@ -84,6 +85,7 @@ type LibraryTab = 'profile' | 'artists' | 'albums' | 'tracks' | 'playlists';
 type SortOption = 'recent' | 'artist' | 'album' | 'year' | 'title';
 
 const LibraryView = memo(function LibraryView({
+  isActive,
   tracks,
   albums,
   playlists,
@@ -189,6 +191,7 @@ const LibraryView = memo(function LibraryView({
   };
 
   const libraryTracks = useMemo(() => {
+    if (!isActive || tracks.length === 0) return [];
     const pubkey = activeUserPubkey || userProfile?.pubkey;
     
     let targetPubkeys: string[] = [];
@@ -232,34 +235,20 @@ const LibraryView = memo(function LibraryView({
   }, [tracks, albums, activeUserPubkey, userProfile?.pubkey]);
 
   const recentUserAlbums = useMemo(() => {
+    if (!isActive || albums.length === 0) return [];
     const pubkey = activeUserPubkey || userProfile?.pubkey;
     if (!pubkey) return [];
 
-    const targetSet = new Set([pubkey]);
-    
     // Filter to albums where the user has tracks
     const userAlbums = albums.filter(a => 
-      a.pubkeys.some(pk => targetSet.has(pk)) || a.tracks.some(t => targetSet.has(t.pubkey))
+      a.pubkeyLastUpdated[pubkey] !== undefined
     );
 
-    // Calculate freshness for each album based on the user's tracks
-    const albumsWithTime = userAlbums.map(album => {
-      const userTracksInAlbum = album.tracks.filter(t => 
-        targetSet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.includes(pubkey))
-      );
-      const lastUpdated = userTracksInAlbum.length > 0 
-        ? Math.max(...userTracksInAlbum.map(t => t.createdAt))
-        : 0;
-      return { album, lastUpdated };
-    });
-
-    // Sort by latest update and take top 5
-    return albumsWithTime
-      .filter(aw => aw.lastUpdated > 0)
-      .sort((a, b) => b.lastUpdated - a.lastUpdated)
-      .map(aw => aw.album)
+    // Sort by pre-calculated pubkey-specific freshness and take top 5
+    return userAlbums
+      .sort((a, b) => (b.pubkeyLastUpdated[pubkey] || 0) - (a.pubkeyLastUpdated[pubkey] || 0))
       .slice(0, 5);
-  }, [albums, activeUserPubkey, userProfile?.pubkey]);
+  }, [albums, activeUserPubkey, userProfile?.pubkey, isActive]);
 
   const observerRef = useRef<IntersectionObserver | null>(null);
   const sentinelRef = useCallback((node: HTMLDivElement | null) => {

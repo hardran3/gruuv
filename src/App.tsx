@@ -65,37 +65,35 @@ export default function App() {
   const [tracks, setTracksState] = useState<Track[]>([]);
   const tracksRef = useRef<Track[]>([]);
 
-  // High-speed O(1) lookup set for library presence badges
-  const libraryPresence = useMemo(() => {
-    const set = new Set<string>();
-    if (!userProfile?.pubkey) return set;
-
-    tracks.forEach(t => {
-      const isMine = t.pubkey === userProfile.pubkey || (t.seenPubkeys && t.seenPubkeys.includes(userProfile.pubkey));
-      if (isMine) {
-        if (t.sha256) set.add(t.sha256);
-        if (t.dTag && t.pubkey) set.add(`36787:${t.pubkey}:${t.dTag}`);
-      }
-    });
-    return set;
-  }, [tracks, userProfile?.pubkey]);
-
-  // High-speed O(1) lookup set for community library presence badges (orange)
-  const communityPresence = useMemo(() => {
-    const set = new Set<string>();
-    if (communityPubkeys.length === 0) return set;
-
+  // High-speed O(1) lookup sets for library and community presence badges
+  const presenceSets = useMemo(() => {
+    const library = new Set<string>();
+    const community = new Set<string>();
+    
+    const myPubkey = userProfile?.pubkey;
     const communitySet = new Set(communityPubkeys);
+
     tracks.forEach(t => {
-      // Check if any uploader or "seer" of this track is in our followed list
-      const isCommunity = communitySet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.some(pk => communitySet.has(pk)));
-      if (isCommunity) {
-        if (t.sha256) set.add(t.sha256);
-        if (t.dTag && t.pubkey) set.add(`36787:${t.pubkey}:${t.dTag}`);
+      // Personal Library check
+      const isMine = myPubkey && (t.pubkey === myPubkey || (t.seenPubkeys && t.seenPubkeys.includes(myPubkey)));
+      if (isMine) {
+        if (t.sha256) library.add(t.sha256);
+        if (t.dTag && t.pubkey) library.add(`36787:${t.pubkey}:${t.dTag}`);
+      } else if (communityPubkeys.length > 0) {
+        // Community Library check (only if not already in personal)
+        const isCommunity = communitySet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.some(pk => communitySet.has(pk)));
+        if (isCommunity) {
+          if (t.sha256) community.add(t.sha256);
+          if (t.dTag && t.pubkey) community.add(`36787:${t.pubkey}:${t.dTag}`);
+        }
       }
     });
-    return set;
-  }, [tracks, communityPubkeys]);
+
+    return { library, community };
+  }, [tracks, userProfile?.pubkey, communityPubkeys]);
+
+  const libraryPresence = presenceSets.library;
+  const communityPresence = presenceSets.community;
 
   const [globalFollows, setGlobalFollows] = useState<Record<string, string[]>>(() => {
     try {
@@ -2475,6 +2473,7 @@ export default function App() {
               
               <div style={{ display: activeTab === 'explore' ? 'block' : 'none' }}>
                 <Explore
+                  isActive={activeTab === 'explore'}
                   tracks={tracks}
                   albums={allAlbums}
                   playlists={filteredPlaylists}
@@ -2511,6 +2510,7 @@ export default function App() {
 
               <div style={{ display: activeTab === 'search' ? 'block' : 'none' }}>
                 <Search
+                  isActive={activeTab === 'search'}
                   tracks={tracks}
                   albums={allAlbums}
                   currentTrack={currentTrack}
@@ -2546,6 +2546,7 @@ export default function App() {
 
               <div style={{ display: activeTab === 'discover' ? 'block' : 'none' }}>
                 <SocialFeed
+                  isActive={activeTab === 'discover'}
                   tracks={tracks}
                   topTracks={topTracks}
                   userStatuses={userStatuses}
@@ -2576,6 +2577,7 @@ export default function App() {
 
               <div style={{ display: activeTab === 'library' ? 'block' : 'none' }}>
                 <LibraryView
+                  isActive={activeTab === 'library'}
                   tracks={tracks}
                   albums={allAlbums}
                   userProfile={viewingPubkey ? profiles[viewingPubkey] : userProfile}
