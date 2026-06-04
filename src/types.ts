@@ -135,7 +135,6 @@ export interface AudioSettings {
 export interface ConnectionSettings {
   relays: NostrRelay[];
   blossomServers: string[];
-  activeBlossomServer: string;
   useExtensionIfAvailable: boolean;
   cacheMode?: 'all' | 'library';
   paranoiaMode?: boolean;

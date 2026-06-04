@@ -154,7 +154,6 @@ class NostrBlossomManager {
         );
         if (hasOldBlossom) {
           this.connectionSettings.blossomServers = DEFAULT_BLOSSOM_SERVERS;
-          this.connectionSettings.activeBlossomServer = DEFAULT_BLOSSOM_SERVERS[0];
         }
 
         // Migration: Ensure all DEFAULT_RELAYS are present
@@ -204,7 +203,6 @@ class NostrBlossomManager {
     return {
       relays: DEFAULT_RELAYS.map(url => ({ url, connected: false, status: 'disconnected' })),
       blossomServers: DEFAULT_BLOSSOM_SERVERS,
-      activeBlossomServer: DEFAULT_BLOSSOM_SERVERS[0],
       useExtensionIfAvailable: true,
       cacheMode: 'all',
       audioSettings: { qualityMode: 'normal', autoMp3Bitrate: 320 },
@@ -1366,9 +1364,6 @@ class NostrBlossomManager {
               
               if (isDifferent) {
                 this.connectionSettings.blossomServers = uniqueServers;
-                if (!uniqueServers.includes(this.connectionSettings.activeBlossomServer)) {
-                  this.connectionSettings.activeBlossomServer = uniqueServers[0];
-                }
                 // Save silently without triggering reconnectAll()
                 localStorage.setItem('gruuv_nostr_settings', JSON.stringify(this.connectionSettings));
                 if (this.onSettingsUpdateCallback) {
@@ -1880,7 +1875,7 @@ class NostrBlossomManager {
       const raw = {
         kind: 36787,
         created_at: timestamp,
-        content: `Listen to my song - ${track.title} by ${track.artist}`,
+        content: `${track.artist} - ${track.title}`,
         pubkey,
         tags: [
           ['d', dTag],
@@ -1931,7 +1926,11 @@ class NostrBlossomManager {
       }
 
       // Add fallback tags for successfully mirrored audio
-      fallbackAudioUrls.forEach(url => {
+      // DEDUPLICATE: Ensure primary URL is not added as a fallback
+      const uniqueFallbacks = Array.from(new Set(fallbackAudioUrls))
+        .filter(url => url.replace(/\/+$/, '') !== track.url.replace(/\/+$/, ''));
+
+      uniqueFallbacks.forEach(url => {
         raw.tags.push(['fallback', url]);
       });
 
@@ -2462,14 +2461,22 @@ class NostrBlossomManager {
     throw new Error('A cryptographic signer is required for Blossom authentication.');
   }
 
+  // Get deduplicated list of all known Blossom servers
+  public getAllBlossomServers(): string[] {
+    const defaultServers = DEFAULT_BLOSSOM_SERVERS;
+    const userServers = this.connectionSettings.blossomServers || [];
+    return Array.from(new Set([...defaultServers, ...userServers])).map(s => s.replace(/\/+$/, ''));
+  }
+
   // Blossom file storage uploader mimicking standard NIP-98 authentication header setup
   public async uploadToBlossom(
     file: File, 
     sha256Hex: string,
     onProgress?: (percent: number) => void,
-    tempPrivKey?: string
+    tempPrivKey?: string,
+    forcedServerUrl?: string
   ): Promise<UploadReport> {
-    const blossomServer = this.connectionSettings.activeBlossomServer;
+    const blossomServer = forcedServerUrl || this.connectionSettings.blossomServers[0] || DEFAULT_BLOSSOM_SERVERS[0];
     const cleanServerUrl = blossomServer.replace(/\/+$/, '');
     
     let uploadSuccess = false;
@@ -2831,7 +2838,7 @@ class NostrBlossomManager {
     const rawEvent = {
       kind: track.eventKind || 36787,
       created_at: track.createdAt, // Keep original timestamp to avoid creating a new event version
-      content: `Listen to my song - ${track.title} by ${track.artist}`,
+      content: `${track.artist} - ${track.title}`,
       pubkey: track.pubkey,
       tags: [
         ['d', track.dTag || track.id],

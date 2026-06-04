@@ -1447,26 +1447,44 @@ export default function App() {
           return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
         })(mp3File);
 
-        // 5. Check Blossom and Upload
-        const cleanServerUrl = connectionSettings.activeBlossomServer.replace(/\/+$/, '');
-        const fileUrl = `${cleanServerUrl}/${sha256Hex}`;
+        // 5. Check Blossom and Upload (Dynamic Failover)
+        const candidates = nostrClient.getAllBlossomServers();
         let uploadReport: import('./types').UploadReport | undefined;
-        let cdnUrl = fileUrl;
+        let cdnUrl = '';
 
-        try {
-          const checkRes = await fetch(fileUrl, { method: 'HEAD' });
-          if (!checkRes.ok) {
-            uploadReport = await nostrClient.uploadToBlossom(mp3File, sha256Hex);
-            cdnUrl = uploadReport.url;
-          } else {
-            uploadReport = { url: fileUrl, server: cleanServerUrl, sha256: sha256Hex };
+        const tryUpload = async (server: string) => {
+          const cleanUrl = server.replace(/\/+$/, '');
+          const fileUrl = `${cleanUrl}/${sha256Hex}`;
+          
+          try {
+            const checkRes = await fetch(fileUrl, { method: 'HEAD' });
+            if (checkRes.ok) {
+              return { url: fileUrl, server: cleanUrl, sha256: sha256Hex };
+            }
+          } catch (_) {}
+
+          return await nostrClient.uploadToBlossom(mp3File, sha256Hex, undefined, undefined, server);
+        };
+
+        for (const server of candidates) {
+          try {
+            const result = await tryUpload(server);
+            uploadReport = result;
+            cdnUrl = result.url;
+            break;
+          } catch (err) {
+            console.warn(`Blossom candidate ${server} failed during conversion:`, err);
           }
-        } catch (_) {
-          uploadReport = await nostrClient.uploadToBlossom(mp3File, sha256Hex);
-          cdnUrl = uploadReport.url;
         }
 
-        // 6. Check Local DB and Publish
+        if (!uploadReport) {
+          throw new Error('All Blossom servers failed during conversion.');
+        }
+
+        // 6. Background Mirroring
+        nostrClient.mirrorToAllBlossomServers(cdnUrl, sha256Hex, undefined, mp3File.size);
+
+        // 7. Check Local DB and Publish
         const allLocalTracks = await getAllTracks();
         const existing = allLocalTracks.find(t => t.sha256 === sha256Hex && t.pubkey === userProfile.pubkey);
         
@@ -1503,7 +1521,7 @@ export default function App() {
       console.error('FLAC conversion failed:', err);
       failTask(taskId, err?.message || 'Conversion failed');
     }
-  }, [userProfile, connectionSettings, connectionSettings.activeBlossomServer, updateTask, completeTask, failTask]);
+  }, [userProfile, connectionSettings, updateTask, completeTask, failTask]);
 
 
   const handleEditPlaylistSave = useCallback((updatedPlaylist: Playlist) => {
@@ -2553,7 +2571,6 @@ export default function App() {
                   userProfile={userProfile}
                   onUploadSuccess={handleUploadSuccess}
                   onDone={handleUploadDone}
-                  activeBlossomServer={connectionSettings.activeBlossomServer}
                   onShowLogin={handleShowLogin}
                   onUploadStatusChange={setIsUploading}
                   queue={uploadQueue}
@@ -2796,11 +2813,10 @@ export default function App() {
       )}
 
       {/* Edit Track Modal */}
-      {editingTrack && userProfile && (
+      {editingTrack && (
         <EditTrackModal
           track={editingTrack}
           userProfile={userProfile}
-          activeBlossomServer={connectionSettings.activeBlossomServer}
           onSave={handleEditTrackSave}
           onClose={() => setEditingTrack(null)}
         />

@@ -391,7 +391,6 @@ interface UploadTrackProps {
   userProfile: NostrProfile | null;
   onUploadSuccess: (track: Track) => void;
   onDone?: () => void;
-  activeBlossomServer: string;
   onShowLogin?: () => void;
   onUploadStatusChange?: (isUploading: boolean) => void;
   queue: UploadQueueItem[];
@@ -402,12 +401,11 @@ interface UploadTrackProps {
   setSelectedIndex: React.Dispatch<React.SetStateAction<number>>;
 }
 
-const UploadTrack = memo(function UploadTrack({ 
-  userProfile, 
-  onUploadSuccess, 
-  onDone, 
-  activeBlossomServer, 
-  onShowLogin, 
+const UploadTrack = memo(function UploadTrack({
+  userProfile,
+  onUploadSuccess,
+  onDone,
+  onShowLogin,
   onUploadStatusChange,
   queue,
   setQueue,
@@ -509,25 +507,33 @@ const UploadTrack = memo(function UploadTrack({
                   return;
                 }
 
-                // Check Blossom
-                const cleanServerUrl = activeBlossomServer.replace(/\/+$/, '');
-                const fileUrl = `${cleanServerUrl}/${sha256Hex}`;
-                try {
-                  const checkRes = await fetch(fileUrl, { method: 'HEAD' });
-                  if (checkRes.ok) {
-                    setQueue(prev => prev.map(q => q.id === item.id ? {
-                      ...q,
-                      companion: {
-                        ...q.companion!,
-                        file: mp3File,
-                        status: 'pending',
-                        message: 'Reused',
-                        progress: 100
-                      }
-                    } : q));
-                    return;
+                // Check Blossom servers (parallel HEAD checks)
+                const candidates = nostrClient.getAllBlossomServers();
+                const checkServer = async (server: string) => {
+                  try {
+                    const res = await fetch(`${server}/${sha256Hex}`, { method: 'HEAD' });
+                    return res.ok;
+                  } catch (_) {
+                    return false;
                   }
-                } catch (_) {}
+                };
+
+                const results = await Promise.all(candidates.map(s => checkServer(s)));
+                const exists = results.some(r => r === true);
+
+                if (exists) {
+                  setQueue(prev => prev.map(q => q.id === item.id ? {
+                    ...q,
+                    companion: {
+                      ...q.companion!,
+                      file: mp3File,
+                      status: 'pending',
+                      message: 'Reused',
+                      progress: 100
+                    }
+                  } : q));
+                  return;
+                }
 
                 // Default: Just encoded, ready to upload
                 setQueue(prev => prev.map(q => q.id === item.id ? {
@@ -1085,15 +1091,11 @@ const UploadTrack = memo(function UploadTrack({
     // Run background deduplication checks as soon as files are added to the queue
     const dedupCheck = async () => {
       const allLocalTracks = await getAllTracks();
-      const cleanServerUrl = activeBlossomServer.replace(/\/+$/, '');
+      const candidates = nostrClient.getAllBlossomServers();
 
       for (const item of allNewItems) {
-        if (ingestionSessionIdRef.current !== currentSessionId) {
-          break;
-        }
-        if (!queueRef.current.some(q => q.id === item.id)) {
-          continue;
-        }
+        if (ingestionSessionIdRef.current !== currentSessionId) break;
+        if (!queueRef.current.some(q => q.id === item.id)) continue;
 
         try {
           // Yield to event loop before calculations
@@ -1102,12 +1104,8 @@ const UploadTrack = memo(function UploadTrack({
 
           const sha256Hex = await calculateSHA256(item.file);
           
-          if (ingestionSessionIdRef.current !== currentSessionId) {
-            break;
-          }
-          if (!queueRef.current.some(q => q.id === item.id)) {
-            continue;
-          }
+          if (ingestionSessionIdRef.current !== currentSessionId) break;
+          if (!queueRef.current.some(q => q.id === item.id)) continue;
           
           // 1. Check local DB
           const existingTrack = allLocalTracks.find(
@@ -1116,33 +1114,48 @@ const UploadTrack = memo(function UploadTrack({
 
           if (existingTrack) {
             setQueue(prev => {
-              if (ingestionSessionIdRef.current !== currentSessionId) return prev;
-              return prev.map(q => q.id === item.id ? {
-                ...q,
-                status: 'success',
-                progress: 100,
-                message: 'Already in library',
-                resultTrack: existingTrack
-              } : q);
+              const updated = [...prev];
+              const idx = updated.findIndex(q => q.id === item.id);
+              if (idx !== -1) {
+                updated[idx] = { 
+                  ...updated[idx], 
+                  status: 'success', 
+                  progress: 100, 
+                  message: 'Already in library',
+                  resultTrack: existingTrack
+                };
+              }
+              return updated;
             });
             continue;
           }
 
-          // 2. Check Blossom Server
-          const checkUrl = `${cleanServerUrl}/${sha256Hex}`;
-          try {
-            const checkRes = await fetch(checkUrl, { method: 'HEAD' });
-            if (checkRes.ok) {
-              setQueue(prev => {
-                if (ingestionSessionIdRef.current !== currentSessionId) return prev;
-                return prev.map(q => q.id === item.id ? {
-                  ...q,
-                  message: 'Reused file'
-                } : q);
-              });
+          // 2. Check all known Blossom servers (parallel HEAD checks)
+          const checkServer = async (server: string) => {
+            try {
+              const res = await fetch(`${server}/${sha256Hex}`, { method: 'HEAD' });
+              return res.ok;
+            } catch (_) {
+              return false;
             }
-          } catch (e) {
-            // ignore Blossom HEAD check failure
+          };
+
+          const results = await Promise.all(candidates.map(s => checkServer(s)));
+          const exists = results.some(r => r === true);
+
+          if (exists) {
+            setQueue(prev => {
+              const updated = [...prev];
+              const idx = updated.findIndex(q => q.id === item.id);
+              if (idx !== -1) {
+                updated[idx] = { 
+                  ...updated[idx], 
+                  progress: 100, 
+                  message: 'Reused file'
+                };
+              }
+              return updated;
+            });
           }
         } catch (err) {
           console.warn('Duplicate pre-check failed for:', item.file.name, err);
@@ -1326,6 +1339,10 @@ const UploadTrack = memo(function UploadTrack({
       }
     }
     
+    // Dynamic Blossom Server Management
+    const candidates = nostrClient.getAllBlossomServers();
+    let currentMainBlossom: string | null = null;
+
     // Cache library tracks once before the loop
     const allLocalTracks = await getAllTracks();
 
@@ -1334,7 +1351,6 @@ const UploadTrack = memo(function UploadTrack({
       if (item.status === 'success' && (!item.companion || item.companion.status === 'success')) continue;
 
       const logId = `log-${item.id}-${Date.now()}`;
-      const cleanServerUrl = activeBlossomServer.replace(/\/+$/, '');
       let finalCoverUrl = item.coverUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60';
 
       try {
@@ -1342,9 +1358,9 @@ const UploadTrack = memo(function UploadTrack({
         if (item.status !== 'success') {
           // 1. Hash
           updateItemMetadata(i, { status: 'hashing' });
-          await new Promise(resolve => setTimeout(resolve, 15)); // Yield to paint "hashing" state
+          await new Promise(resolve => setTimeout(resolve, 15));
           const sha256Hex = await calculateSHA256(item.file);
-          await new Promise(resolve => setTimeout(resolve, 10)); // Yield to let browser breathe
+          await new Promise(resolve => setTimeout(resolve, 10));
 
           // Check if track with this hash already exists in our library
           const existingTrack = allLocalTracks.find(
@@ -1361,38 +1377,68 @@ const UploadTrack = memo(function UploadTrack({
             onUploadSuccess(existingTrack);
             finalCoverUrl = existingTrack.image || finalCoverUrl;
           } else {
-            // 2. Upload (with check if already exists on Blossom server)
+            // 2. Upload (Dynamic Failover)
             updateItemMetadata(i, { status: 'uploading', progress: 0 });
             
-            const fileUrl = `${cleanServerUrl}/${sha256Hex}`;
-            
-            let fileCdnUrl = '';
             let uploadReport: UploadReport | undefined;
-            let existsOnBlossom = false;
+            let fileCdnUrl = '';
+            
+            const tryUpload = async (server: string) => {
+              const cleanUrl = server.replace(/\/+$/, '');
+              const fileUrl = `${cleanUrl}/${sha256Hex}`;
+              
+              // Check if already exists on this server
+              try {
+                const checkRes = await fetch(fileUrl, { method: 'HEAD' });
+                if (checkRes.ok) {
+                  return {
+                    url: fileUrl,
+                    server: cleanUrl,
+                    sha256: sha256Hex,
+                    reused: true
+                  };
+                }
+              } catch (_) {}
 
-            try {
-              const checkRes = await fetch(fileUrl, { method: 'HEAD' });
-              if (checkRes.ok) {
-                existsOnBlossom = true;
-                fileCdnUrl = fileUrl;
-                uploadReport = {
-                  url: fileUrl,
-                  server: cleanServerUrl,
-                  sha256: sha256Hex
-                };
-                console.log(`File ${sha256Hex} already exists on Blossom server, skipping upload.`);
-                updateItemMetadata(i, { progress: 100, message: 'Reused file' });
-              }
-            } catch (checkErr) {
-              console.warn('Blossom HEAD check failed, proceeding to upload:', checkErr);
-            }
-
-            if (!existsOnBlossom) {
+              // Try upload
               const report = await nostrClient.uploadToBlossom(item.file, sha256Hex, (p) => {
                 updateItemMetadata(i, { progress: p });
-              }, batchTempKey);
-              fileCdnUrl = report.url;
-              uploadReport = report;
+              }, batchTempKey, server);
+              return { ...report, reused: false };
+            };
+
+            // Logic: Try current main, if fails or not set, search candidates
+            if (currentMainBlossom) {
+              try {
+                const result = await tryUpload(currentMainBlossom);
+                uploadReport = result;
+                fileCdnUrl = result.url;
+                if (result.reused) updateItemMetadata(i, { progress: 100, message: 'Reused' });
+              } catch (err) {
+                console.warn(`Chosen Blossom ${currentMainBlossom} failed, searching for new main...`, err);
+                currentMainBlossom = null;
+              }
+            }
+
+            if (!currentMainBlossom) {
+              for (const server of candidates) {
+                try {
+                  console.log(`Trying Blossom candidate: ${server}`);
+                  const result = await tryUpload(server);
+                  uploadReport = result;
+                  fileCdnUrl = result.url;
+                  currentMainBlossom = server;
+                  if (result.reused) updateItemMetadata(i, { progress: 100, message: 'Reused' });
+                  console.log(`Successfully selected ${server} as main Blossom node.`);
+                  break;
+                } catch (err) {
+                  console.warn(`Blossom candidate ${server} failed:`, err);
+                }
+              }
+            }
+
+            if (!uploadReport) {
+              throw new Error('All configured Blossom servers failed. Please check your storage node settings.');
             }
 
             // 3. Cover Art
@@ -1406,40 +1452,36 @@ const UploadTrack = memo(function UploadTrack({
                   const artFile = new File([artBlob], `cover_${sha256Hex.slice(0, 10)}.${ext}`, { type: artBlob.type });
                   const artSha256 = await calculateSHA256(artFile);
                   
-                  // Check if cover art already exists on Blossom server
-                  const coverCheckUrl = `${cleanServerUrl}/${artSha256}`;
+                  // Check if cover art already exists on current main Blossom server
+                  const cleanMain = currentMainBlossom!.replace(/\/+$/, '');
+                  const coverCheckUrl = `${cleanMain}/${artSha256}`;
                   let coverExists = false;
                   try {
                     const coverCheckRes = await fetch(coverCheckUrl, { method: 'HEAD' });
                     if (coverCheckRes.ok) {
                       coverExists = true;
                       finalCoverUrl = coverCheckUrl;
-                      console.log(`Cover art ${artSha256} already exists on Blossom server, skipping upload.`);
                     }
-                  } catch (coverCheckErr) {
-                    console.warn('Cover Blossom HEAD check failed:', coverCheckErr);
-                  }
+                  } catch (_) {}
 
                   if (!coverExists) {
-                    const coverReport = await nostrClient.uploadToBlossom(artFile, artSha256, undefined, batchTempKey);
+                    const coverReport = await nostrClient.uploadToBlossom(artFile, artSha256, undefined, batchTempKey, currentMainBlossom!);
                     if (coverReport.url) finalCoverUrl = coverReport.url;
                   }
                 }
               } catch (e) {
-                console.warn('Direct cover fetch failed (CORS?), trying server-side mirror (BUD-06):', e);
-                // Fallback to BUD-06 mirroring if direct fetch fails (likely CORS)
+                console.warn('Direct cover fetch failed, trying server-side mirror (BUD-06):', e);
                 try {
-                  const mirroredUrl = await nostrClient.mirrorToBlossom(activeBlossomServer, item.coverUrl, undefined, batchTempKey);
-                  if (mirroredUrl) {
-                    finalCoverUrl = mirroredUrl;
-                    console.log(`Successfully mirrored cover art via BUD-06: ${mirroredUrl}`);
-                  }
+                  const mirroredUrl = await nostrClient.mirrorToBlossom(currentMainBlossom!, item.coverUrl, undefined, batchTempKey);
+                  if (mirroredUrl) finalCoverUrl = mirroredUrl;
                 } catch (mirrorErr) {
                   console.warn('Server-side cover mirroring also failed, using original URL:', mirrorErr);
-                  // finalCoverUrl remains item.coverUrl (original)
                 }
               }
             }
+
+            // 4. Background Mirroring to all OTHER servers
+            nostrClient.mirrorToAllBlossomServers(fileCdnUrl, sha256Hex, batchTempKey, item.file.size);
 
             const calcBitrate = item.duration > 0 ? Math.round(((item.tagSize ? item.file.size - item.tagSize : item.file.size) * 8) / (item.duration * 1000)) : 0;
             
@@ -1541,37 +1583,68 @@ const UploadTrack = memo(function UploadTrack({
               });
               onUploadSuccess(existingCompTrack);
             } else {
-              // 2. Upload (Companion)
+              // 2. Upload (Companion - use currentMainBlossom)
               updateCompanionMetadata(i, { status: 'uploading', progress: 0 });
-              const compFileUrl = `${cleanServerUrl}/${sha256HexComp}`;
               
-              let compCdnUrl = '';
               let compUploadReport: UploadReport | undefined;
-              let existsOnBlossomComp = false;
+              let compCdnUrl = '';
 
-              try {
-                const checkRes = await fetch(compFileUrl, { method: 'HEAD' });
-                if (checkRes.ok) {
-                  existsOnBlossomComp = true;
-                  compCdnUrl = compFileUrl;
-                  compUploadReport = {
-                    url: compFileUrl,
-                    server: cleanServerUrl,
-                    sha256: sha256HexComp
-                  };
-                  updateCompanionMetadata(i, { progress: 100, message: 'Reused' });
-                }
-              } catch (_) {}
+              const tryUploadComp = async (server: string) => {
+                const cleanUrl = server.replace(/\/+$/, '');
+                const fileUrl = `${cleanUrl}/${sha256HexComp}`;
+                
+                try {
+                  const checkRes = await fetch(fileUrl, { method: 'HEAD' });
+                  if (checkRes.ok) {
+                    return {
+                      url: fileUrl,
+                      server: cleanUrl,
+                      sha256: sha256HexComp,
+                      reused: true
+                    };
+                  }
+                } catch (_) {}
 
-              if (!existsOnBlossomComp) {
                 const report = await nostrClient.uploadToBlossom(companionFile, sha256HexComp, (p) => {
                   updateCompanionMetadata(i, { progress: p });
-                }, batchTempKey);
-                compCdnUrl = report.url;
-                compUploadReport = report;
+                }, batchTempKey, server);
+                return { ...report, reused: false };
+              };
+
+              // Use existing main, or find new if needed
+              if (currentMainBlossom) {
+                try {
+                  const result = await tryUploadComp(currentMainBlossom);
+                  compUploadReport = result;
+                  compCdnUrl = result.url;
+                  if (result.reused) updateCompanionMetadata(i, { progress: 100, message: 'Reused' });
+                } catch (err) {
+                  console.warn(`Chosen Blossom ${currentMainBlossom} failed for companion, searching new...`, err);
+                  currentMainBlossom = null;
+                }
               }
 
-              // 3. Cover Art (Reuse finalCoverUrl from primary block)
+              if (!currentMainBlossom) {
+                for (const server of candidates) {
+                  try {
+                    const result = await tryUploadComp(server);
+                    compUploadReport = result;
+                    compCdnUrl = result.url;
+                    currentMainBlossom = server;
+                    if (result.reused) updateCompanionMetadata(i, { progress: 100, message: 'Reused' });
+                    break;
+                  } catch (_) {}
+                }
+              }
+
+              if (!compUploadReport) {
+                throw new Error('All Blossom servers failed for companion upload.');
+              }
+
+              // 3. Cover Art (Already handled in primary block or skipped if mirrored)
+
+              // 4. Background Mirroring for Companion
+              nostrClient.mirrorToAllBlossomServers(compCdnUrl, sha256HexComp, batchTempKey, companionFile.size);
 
               const calcBitrateComp = item.duration > 0 ? Math.round((companionFile.size * 8) / (item.duration * 1000)) : 0;
               const finalDiscNumberComp = (item.discNumber === '1' || item.discNumber === '1/1') ? '' : item.discNumber.split('/')[0];

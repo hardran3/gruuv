@@ -9,7 +9,7 @@ import {
   Globe, HardDrive, ShieldCheck, Sparkle 
 } from 'lucide-react';
 import { ConnectionSettings, NostrRelay, Track, NostrProfile } from '../types';
-import { nostrClient } from '../utils/nostr';
+import { nostrClient, DEFAULT_BLOSSOM_SERVERS } from '../utils/nostr';
 import { clearMetadataCache } from '../utils/db';
 
 interface SettingsProps {
@@ -125,8 +125,7 @@ const Settings = memo(function Settings({
 
     onSaveConnectionSettings({
       ...connectionSettings,
-      blossomServers: filtered,
-      activeBlossomServer: connectionSettings.activeBlossomServer === url ? filtered[0] : connectionSettings.activeBlossomServer
+      blossomServers: filtered
     });
   };
 
@@ -367,30 +366,35 @@ const Settings = memo(function Settings({
               </form>
 
               <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-1">
-                {connectionSettings.blossomServers.map((url) => {
-                  const isActive = connectionSettings.activeBlossomServer === url;
+                {nostrClient.getAllBlossomServers().map((url) => {
+                  const isDefault = DEFAULT_BLOSSOM_SERVERS.some(
+                    d => d.toLowerCase().replace(/\/$/, '') === url.toLowerCase().replace(/\/$/, '')
+                  );
                   return (
                     <div 
                       key={url}
-                      className={`flex items-center justify-between p-3 rounded-xl border transition-all select-none ${
-                        isActive ? 'bg-orange-500/5 border-orange-500/20' : 'bg-[#20202A] border-transparent'
-                      }`}
+                      className="flex items-center justify-between p-3 rounded-xl border border-transparent bg-[#20202A] transition-all select-none"
                     >
-                      <div 
-                        onClick={() => onSaveConnectionSettings({ ...connectionSettings, activeBlossomServer: url })}
-                        className="flex items-center gap-3 truncate flex-1 cursor-pointer"
-                      >
-                        <div className={`h-2.5 w-2.5 rounded-full shrink-0 ${isActive ? 'bg-orange-400' : 'bg-zinc-650'}`} />
-                        <span className={`text-xs font-mono truncate font-bold ${isActive ? 'text-zinc-100' : 'text-zinc-400'}`}>{url}</span>
-                        {isActive && <span className="text-[8px] font-black text-orange-400 uppercase tracking-widest ml-1">(Active)</span>}
+                      <div className="flex items-center gap-3 truncate flex-1">
+                        <div className={`h-2.5 w-2.5 rounded-full shrink-0 ${isDefault ? 'bg-zinc-650' : 'bg-emerald-500'}`} />
+                        <span className="text-zinc-200 text-xs font-mono truncate font-bold">
+                          {url}
+                          {!isDefault && (
+                            <span className="ml-2 text-[8px] text-zinc-500 italic font-bold uppercase tracking-wider">
+                              (Discovered)
+                            </span>
+                          )}
+                        </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveBlossom(url)}
-                        className="p-1 px-1.5 text-zinc-550 hover:text-rose-450 hover:bg-white/5 rounded cursor-pointer transition-colors border-none bg-transparent"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {!isDefault && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveBlossom(url)}
+                          className="p-1 px-1.5 text-zinc-550 hover:text-rose-450 hover:bg-white/5 rounded cursor-pointer transition-colors border-none bg-transparent"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   );
                 })}

@@ -11,7 +11,6 @@ import { nostrClient } from '../utils/nostr';
 interface EditTrackModalProps {
   track: Track;
   userProfile: { pubkey: string; name: string; privkey?: string };
-  activeBlossomServer: string;
   onSave: (updatedTrack: Track) => void;
   onClose: () => void;
 }
