@@ -3,14 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { memo, useMemo } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { 
   Sparkle,
   Radio,
   Play,
   Volume2,
   Users,
-  CheckCircle2
+  CheckCircle2,
+  ListFilter
 } from 'lucide-react';
 import { Track, NostrProfile, UserStatus } from '../types';
 import { groupTracksIntoAlbums, AlbumGroup } from '../utils/grouping';
@@ -81,6 +82,36 @@ const SocialFeed = memo(function SocialFeed({
     });
     return counts;
   }, [tracks]);
+
+  const [memberSortMode, setMemberSortMode] = useState<'library' | 'followers'>('library');
+
+  const sortedMemberPubkeys = useMemo(() => {
+    return [...activeUsersPubkeys].sort((a, b) => {
+      const isLiveA = !!userStatuses[a];
+      const isLiveB = !!userStatuses[b];
+      
+      // Always put live users at the top
+      if (isLiveA && !isLiveB) return -1;
+      if (!isLiveA && isLiveB) return 1;
+      
+      // Secondary sort based on selected mode
+      if (memberSortMode === 'followers') {
+        const followersA = followersCount[a] || 0;
+        const followersB = followersCount[b] || 0;
+        if (followersA !== followersB) return followersB - followersA;
+      }
+      
+      // Default / fallback to library size (song count)
+      const songsA = trackCounts[a] || 0;
+      const songsB = trackCounts[b] || 0;
+      if (songsA !== songsB) return songsB - songsA;
+
+      // Tertiary: alphabetize by name if available
+      const nameA = profiles[a]?.name || '';
+      const nameB = profiles[b]?.name || '';
+      return nameA.localeCompare(nameB);
+    });
+  }, [activeUsersPubkeys, userStatuses, followersCount, trackCounts, memberSortMode, profiles]);
 
   const activityFeed = useMemo(() => {
     return statusHistory
@@ -299,24 +330,44 @@ const SocialFeed = memo(function SocialFeed({
       {/* Right Column: Community Members Sidebar */}
       <div className="w-full lg:w-80 shrink-0 space-y-8">
         <section className="space-y-6">
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-2">
-              <div className="p-2 bg-orange-500/10 rounded-lg">
-                <Users className="w-5 h-5 text-orange-500" />
+          <div className="flex flex-col gap-4 px-1">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="p-2 bg-orange-500/10 rounded-lg">
+                  <Users className="w-5 h-5 text-orange-500" />
+                </div>
+                <div>
+                  <h3 className="font-display font-black text-xl text-white tracking-tight">Members</h3>
+                  <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Active nodes in your orbit</p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-display font-black text-xl text-white tracking-tight">Members</h3>
-                <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Active nodes in your orbit</p>
-              </div>
+              <span className="text-[10px] font-black text-orange-500 bg-orange-500/10 px-2 py-0.5 rounded-lg border border-orange-500/20">
+                {activeUsersPubkeys.length}
+              </span>
             </div>
-            <span className="text-[10px] font-black text-orange-500 bg-orange-500/10 px-2 py-0.5 rounded-lg border border-orange-500/20">
-              {activeUsersPubkeys.length}
-            </span>
+
+            {/* Sort Selector */}
+            <div className="flex bg-black/20 p-1 rounded-xl border border-white/5 shadow-inner">
+              {(['library', 'followers'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  onClick={() => setMemberSortMode(mode)}
+                  className={`flex-1 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer border-none flex items-center justify-center gap-1.5 ${
+                    memberSortMode === mode 
+                      ? 'bg-orange-500 text-white shadow-lg' 
+                      : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  <ListFilter className="w-3 h-3" />
+                  {mode === 'library' ? 'Songs' : 'Followers'}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="bg-[#16161E] rounded-3xl border border-white/5 overflow-hidden shadow-xl">
             <div className="p-3 space-y-1">
-              {activeUsersPubkeys.map((pubkey) => {
+              {sortedMemberPubkeys.map((pubkey) => {
                 const profile = profiles[pubkey];
                 const status = userStatuses[pubkey];
                 const memberTrackCount = trackCounts[pubkey] || 0;
@@ -350,25 +401,23 @@ const SocialFeed = memo(function SocialFeed({
                             {profile?.name || 'Anon'}
                           </p>
                           <span className="text-[9px] font-mono font-bold text-zinc-600 group-hover:text-zinc-400 shrink-0">
-                            {memberTrackCount} {memberTrackCount === 1 ? 'Track' : 'Tracks'}
+                            {memberTrackCount} {memberTrackCount === 1 ? 'Song' : 'Songs'}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <div className="flex items-center justify-between gap-2 mt-0.5 min-h-[14px]">
                           {status?.content ? (
                             <p className="text-[10px] text-orange-400 font-bold truncate flex items-center gap-1">
-                              <Sparkle className="w-2.5 h-2.5 fill-current animate-pulse" />
-                              {status.content}
+                              <Sparkle className="w-2.5 h-2.5 fill-current animate-pulse shrink-0" />
+                              <span className="truncate">{status.content}</span>
                             </p>
                           ) : (
-                            <span className="text-[9px] text-zinc-600 font-mono truncate">
-                              {pubkey.slice(0, 12)}...
+                            <span className="text-[10px] text-zinc-600 font-medium italic truncate">
+                              Offline
                             </span>
                           )}
-                          {!isFollowing && memberFollowersCount > 0 && (
-                            <span className="text-[9px] font-mono font-bold text-orange-500/80 shrink-0">
-                              {memberFollowersCount} {memberFollowersCount === 1 ? 'Follower' : 'Followers'}
-                            </span>
-                          )}
+                          <span className={`text-[9px] font-mono font-bold shrink-0 ${isFollowing ? 'text-emerald-500/80' : 'text-zinc-500'}`}>
+                            {memberFollowersCount} {memberFollowersCount === 1 ? 'Follower' : 'Followers'}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -380,15 +429,13 @@ const SocialFeed = memo(function SocialFeed({
                           e.stopPropagation();
                           onToggleFollow(pubkey);
                         }}
-                        className={`px-2.5 py-1 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all select-none cursor-pointer border shrink-0 ${
+                        className={`w-[60px] py-1 rounded border text-[9px] font-black uppercase tracking-wider transition-all select-none cursor-pointer flex items-center justify-center shrink-0 ${
                           isFollowing
-                            ? 'bg-transparent text-zinc-400 border-white/10 hover:text-red-400 hover:border-red-400/20'
-                            : 'bg-orange-500/10 text-orange-500 border-orange-500/20 hover:bg-orange-500 hover:text-white'
+                            ? 'bg-transparent text-emerald-500 border-emerald-500/20 hover:text-red-400 hover:border-red-400/20 hover:bg-red-400/10'
+                            : 'bg-orange-500/10 text-orange-500 border-orange-500/20 hover:bg-orange-500 hover:text-white hover:border-transparent'
                         }`}
                       >
-                        {isFollowing 
-                          ? `${memberFollowersCount} ${memberFollowersCount === 1 ? 'Follower' : 'Followers'}`
-                          : 'Follow'}
+                        {isFollowing ? 'Joined' : 'Join'}
                       </button>
                     )}
                   </div>

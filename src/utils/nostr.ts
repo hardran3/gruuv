@@ -411,6 +411,16 @@ class NostrBlossomManager {
       }
     });
 
+    // Also query the primary directory relay explicitly to ensure we find profiles
+    let ppWs: WebSocket | null = null;
+    try {
+      ppWs = new WebSocket('wss://purplepag.es');
+      ppWs.onopen = () => {
+        try { ppWs?.send(JSON.stringify(sub)); } catch (_) {}
+      };
+      ppWs.onmessage = this.handleRelayMessage.bind(this);
+    } catch (_) {}
+
     // Close the subscription after 4 seconds to prevent memory/CPU leaks from open streams
     setTimeout(() => {
       this.wsClients.forEach(ws => {
@@ -420,6 +430,9 @@ class NostrBlossomManager {
           } catch (_) {}
         }
       });
+      if (ppWs && ppWs.readyState === WebSocket.OPEN) {
+        try { ppWs.close(); } catch (_) {}
+      }
     }, 4000);
   }
 
@@ -795,10 +808,14 @@ class NostrBlossomManager {
         // Subscribe to Music Tracks, Playlists and User Statuses (NIP-38)
         const tracksSub = ['REQ', 'gruuv_tracks', { kinds: [36787, 1063, 34139], '#t': ['gruuv', 'grooveblossom'], limit: 250 }];
         const statusSub = ['REQ', 'gruuv_statuses', { kinds: [30315], '#d': ['music', 'general'], limit: 100 }];
+        const communitySub = ['REQ', 'gruuv_global_community', { kinds: [30000], '#d': ['gruuv community'], limit: 500 }];
 
         ws.send(JSON.stringify(tracksSub));
         try {
           ws.send(JSON.stringify(statusSub));
+        } catch (_) {}
+        try {
+          ws.send(JSON.stringify(communitySub));
         } catch (_) {}
 
         // Send active user profile config subscription (Kind 10002 and Kind 10063) if logged in

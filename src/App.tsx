@@ -2141,23 +2141,6 @@ export default function App() {
     }
   }, [activeUsersPubkeys]);
 
-  // Fetch NIP-51 community follow lists only if not cached or cache is older than 24 hours, avoiding redundant fetches
-  useEffect(() => {
-    if (communityPubkeys.length === 0) return;
-    const now = Math.floor(Date.now() / 1000);
-    const missingFollows = communityPubkeys.filter(pk => {
-      if (requestedFollowsRef.current.has(pk)) return false;
-      const ts = globalFollowsTimestampsRef.current[pk] || 0;
-      return !globalFollows[pk] || (now - ts) > 86400; // 24 hours
-    });
-
-    if (missingFollows.length > 0) {
-      missingFollows.forEach(pk => requestedFollowsRef.current.add(pk));
-      console.log(`[Follow Cache] Fetching follow lists for community members:`, missingFollows);
-      nostrClient.fetchUserFollowLists(missingFollows);
-    }
-  }, [communityPubkeys, globalFollows]);
-
   const handleRemoveFromQueue = useCallback((index: number) => {
     const updated = [...queue];
     updated.splice(index, 1);
