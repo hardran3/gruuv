@@ -32,6 +32,8 @@ export default function IdentityModal({
 }: IdentityModalProps) {
   const [isConnecting, setIsConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isRestoring, setIsRestoring] = useState(false);
+  const [restoreKey, setRestoreKey] = useState('');
 
   // Profile details states
   const [profileName, setProfileName] = useState(userProfile?.name || '');
@@ -129,6 +131,60 @@ export default function IdentityModal({
       setUserProfile(profile);
     } catch (err: any) {
       setError('Failed to generate new profile.');
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const handleRestoreAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!restoreKey.trim()) return;
+
+    setIsConnecting(true);
+    setError(null);
+
+    try {
+      let privkeyHex = '';
+      const input = restoreKey.trim();
+
+      if (input.startsWith('nsec1')) {
+        const decoded = nip19.decode(input) as any;
+        if (decoded.type === 'nsec') {
+          privkeyHex = bytesToHex(decoded.data);
+        } else {
+          throw new Error('Invalid nsec key format.');
+        }
+      } else if (input.match(/^[0-9a-fA-F]{64}$/)) {
+        privkeyHex = input;
+      } else {
+        throw new Error('Please enter a valid nsec or 64-character hex private key.');
+      }
+
+      const privkeyBytes = hexToBytes(privkeyHex);
+      const pubkey = getPublicKey(privkeyBytes);
+      
+      const profile: NostrProfile = {
+        pubkey,
+        privkey: privkeyHex,
+        npub: nip19.npubEncode(pubkey),
+        name: '',
+        picture: '',
+        isGuest: false
+      };
+
+      nostrClient.setActiveProfile(profile);
+      setUserProfile(profile);
+      
+      // Mark onboarding as complete for restored accounts
+      localStorage.setItem(`gruuv_onboarding_done_${pubkey}`, 'true');
+      
+      // Attempt to fetch metadata for this account
+      nostrClient.fetchUserMetadata([pubkey]);
+
+      // Close modal and let background discovery handle the UI updates
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to restore account. Check your key format.');
     } finally {
       setIsConnecting(false);
     }
@@ -248,40 +304,104 @@ export default function IdentityModal({
           {!userProfile ? (
             /* UNAUTHENTICATED FLOW */
             <div className="space-y-4 py-4">
-              <button
-                disabled={isConnecting}
-                onClick={handleExtensionLogin}
-                className="w-full group p-4 bg-[#20202A] hover:bg-[#2A2A38] border border-white/5 hover:border-orange-500/30 rounded-2xl transition-all text-left flex items-center gap-4 cursor-pointer disabled:opacity-50"
-              >
-                <div className="w-12 h-12 rounded-xl bg-orange-500/10 flex items-center justify-center text-orange-400 group-hover:scale-110 transition-transform">
-                  {isConnecting ? <Loader className="w-6 h-6 animate-spin" /> : <Key className="w-6 h-6" />}
-                </div>
-                <div>
-                  <h3 className="font-bold text-white text-sm">Browser Extension</h3>
-                  <p className="text-[10px] text-zinc-500 font-semibold uppercase tracking-wider">Compatible Extension (Alby, etc.)</p>
-                </div>
-              </button>
+              {!isRestoring ? (
+                <>
+                  <button
+                    disabled={isConnecting}
+                    onClick={handleExtensionLogin}
+                    className="w-full group p-4 bg-[#20202A] hover:bg-[#2A2A38] border border-white/5 hover:border-orange-500/30 rounded-2xl transition-all text-left flex items-center gap-4 cursor-pointer disabled:opacity-50"
+                  >
+                    <div className="w-12 h-12 rounded-xl bg-orange-500/10 flex items-center justify-center text-orange-400 group-hover:scale-110 transition-transform">
+                      {isConnecting ? <Loader className="w-6 h-6 animate-spin" /> : <Key className="w-6 h-6" />}
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-white text-sm">Browser Extension</h3>
+                      <p className="text-[10px] text-zinc-500 font-semibold uppercase tracking-wider">Compatible Extension (Alby, etc.)</p>
+                    </div>
+                  </button>
 
-              <button
-                disabled={isConnecting}
-                onClick={handleCreateNewUser}
-                className="w-full group p-4 bg-[#20202A] hover:bg-[#2A2A38] border border-white/5 hover:border-orange-500/30 rounded-2xl transition-all text-left flex items-center gap-4 cursor-pointer disabled:opacity-50"
-              >
-                <div className="w-12 h-12 rounded-xl bg-rose-500/10 flex items-center justify-center text-rose-400 group-hover:scale-110 transition-transform">
-                  <UserPlus className="w-6 h-6" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-white text-sm">Create New Identity</h3>
-                  <p className="text-[10px] text-zinc-500 font-semibold uppercase tracking-wider">Local keypair generation</p>
-                </div>
-              </button>
+                  <button
+                    disabled={isConnecting}
+                    onClick={handleCreateNewUser}
+                    className="w-full group p-4 bg-[#20202A] hover:bg-[#2A2A38] border border-white/5 hover:border-orange-500/30 rounded-2xl transition-all text-left flex items-center gap-4 cursor-pointer disabled:opacity-50"
+                  >
+                    <div className="w-12 h-12 rounded-xl bg-rose-500/10 flex items-center justify-center text-rose-400 group-hover:scale-110 transition-transform">
+                      <UserPlus className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-white text-sm">Create New Identity</h3>
+                      <p className="text-[10px] text-zinc-500 font-semibold uppercase tracking-wider">Local keypair generation</p>
+                    </div>
+                  </button>
 
-              <button
-                onClick={onClose}
-                className="w-full py-3 text-zinc-500 hover:text-zinc-300 text-[10px] font-bold uppercase tracking-[0.2em] transition-colors cursor-pointer border-none bg-transparent"
-              >
-                Browse for now
-              </button>
+                  <button
+                    disabled={isConnecting}
+                    onClick={() => setIsRestoring(true)}
+                    className="w-full group p-4 bg-[#20202A] hover:bg-[#2A2A38] border border-white/5 hover:border-emerald-500/30 rounded-2xl transition-all text-left flex items-center gap-4 cursor-pointer disabled:opacity-50"
+                  >
+                    <div className="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform">
+                      <RefreshCcw className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-white text-sm">Restore Account</h3>
+                      <p className="text-[10px] text-zinc-500 font-semibold uppercase tracking-wider">Import via Private Key (nsec)</p>
+                    </div>
+                  </button>
+                </>
+              ) : (
+                <form onSubmit={handleRestoreAccount} className="space-y-6 animate-slide-up">
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest ml-1">Private Key (nsec or hex)</label>
+                    <div className="relative">
+                      <input
+                        type={showSecretKey ? "text" : "password"}
+                        autoFocus
+                        value={restoreKey}
+                        onChange={(e) => setRestoreKey(e.target.value)}
+                        placeholder="nsec1..."
+                        className="w-full bg-[#20202A] text-sm text-zinc-100 p-4 rounded-2xl border-none focus:ring-2 focus:ring-emerald-500/50 outline-none transition-all font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSecretKey(!showSecretKey)}
+                        className="absolute right-4 top-1/2 -translate-y-1/2 p-1.5 text-zinc-500 hover:text-zinc-300 transition-colors border-none bg-transparent cursor-pointer"
+                      >
+                        {showSecretKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <p className="text-[9px] text-zinc-600 font-medium px-1">
+                      Your key is stored only in your browser's local storage and is never sent to our servers.
+                    </p>
+                  </div>
+
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setIsRestoring(false)}
+                      className="flex-1 py-4 bg-white/5 text-zinc-400 font-black text-xs uppercase tracking-widest rounded-2xl hover:bg-white/10 transition-all border-none cursor-pointer"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isConnecting || !restoreKey.trim()}
+                      className="flex-[2] py-4 bg-emerald-600 text-white font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 transition-all disabled:opacity-50 border-none cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      {isConnecting ? <Loader className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+                      Restore Account
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {!isRestoring && (
+                <button
+                  onClick={onClose}
+                  className="w-full py-3 text-zinc-500 hover:text-zinc-300 text-[10px] font-bold uppercase tracking-[0.2em] transition-colors cursor-pointer border-none bg-transparent"
+                >
+                  Browse for now
+                </button>
+              )}
             </div>
           ) : (
             /* AUTHENTICATED PROFILE & KEYS EDITOR */

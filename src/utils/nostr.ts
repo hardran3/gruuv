@@ -399,10 +399,12 @@ class NostrBlossomManager {
       subId,
       {
         authors: pubkeys,
-        kinds: [0, 10002],
-        limit: pubkeys.length * 2
+        kinds: [0, 10002, 10063],
+        limit: pubkeys.length * 3
       }
     ];
+
+    // 1. Query all currently connected application relays
     this.wsClients.forEach(ws => {
       if (ws && ws.readyState === WebSocket.OPEN) {
         try {
@@ -411,17 +413,32 @@ class NostrBlossomManager {
       }
     });
 
-    // Also query the primary directory relay explicitly to ensure we find profiles
-    let ppWs: WebSocket | null = null;
-    try {
-      ppWs = new WebSocket('wss://purplepag.es');
-      ppWs.onopen = () => {
-        try { ppWs?.send(JSON.stringify(sub)); } catch (_) {}
-      };
-      ppWs.onmessage = this.handleRelayMessage.bind(this);
-    } catch (_) {}
+    // 2. Query Discovery Relays (Defaults + Directory specialist)
+    const discoveryRelays = [
+      'wss://purplepag.es',
+      ...DEFAULT_RELAYS
+    ];
 
-    // Close the subscription after 4 seconds to prevent memory/CPU leaks from open streams
+    const tempClients: WebSocket[] = [];
+    discoveryRelays.forEach(url => {
+      // Skip if already connected in wsClients to avoid redundant connections
+      const normalizedUrl = url.toLowerCase().replace(/\/$/, '');
+      const isAlreadyConnected = this.connectionSettings.relays.some(
+        r => r.url.toLowerCase().replace(/\/$/, '') === normalizedUrl && r.connected
+      );
+      if (isAlreadyConnected) return;
+
+      try {
+        const ws = new WebSocket(url);
+        ws.onopen = () => {
+          try { ws.send(JSON.stringify(sub)); } catch (_) {}
+        };
+        ws.onmessage = (e) => this.handleRelayMessage(e.data);
+        tempClients.push(ws);
+      } catch (_) {}
+    });
+
+    // Close all discovery subscriptions and connections after 5 seconds
     setTimeout(() => {
       this.wsClients.forEach(ws => {
         if (ws && ws.readyState === WebSocket.OPEN) {
@@ -430,10 +447,15 @@ class NostrBlossomManager {
           } catch (_) {}
         }
       });
-      if (ppWs && ppWs.readyState === WebSocket.OPEN) {
-        try { ppWs.close(); } catch (_) {}
-      }
-    }, 4000);
+      tempClients.forEach(ws => {
+        try {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(['CLOSE', subId]));
+          }
+          ws.close();
+        } catch (_) {}
+      });
+    }, 5000);
   }
 
   public fetchUserFollowLists(pubkeys: string[]) {

@@ -146,12 +146,77 @@ export default function App() {
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [uploadGlobalStatus, setUploadGlobalStatus] = useState<'idle' | 'uploading' | 'success' | 'err'>('idle');
   const [uploadSelectedIndex, setUploadSelectedIndex] = useState<number>(-1);
+  const isIdentityInitializedRef = useRef(false);
 
   useEffect(() => {
     conversionWorkerRef.current = new Worker(new URL('./workers/upload.worker.ts', import.meta.url));
     return () => {
       conversionWorkerRef.current?.terminate();
     };
+  }, []);
+
+  // One-time Identity Initialization on Startup
+  useEffect(() => {
+    if (isIdentityInitializedRef.current) return;
+    isIdentityInitializedRef.current = true;
+
+    // Load saved profile or check for extension / generate guest profile
+    let activeProfile = nostrClient.getSavedProfile();
+    if (!activeProfile) {
+      const checkExtensionAndInit = async () => {
+        // If a profile was set while we were waiting (e.g. via Restore modal), don't overwrite it
+        if (tracksRef.current.length > 0 && !activeProfile) {
+          // Re-check saved profile in case it was written during the wait
+          activeProfile = nostrClient.getSavedProfile();
+          if (activeProfile) {
+            setUserProfile(activeProfile);
+            setProfiles(prev => ({ ...prev, [activeProfile!.pubkey]: activeProfile! }));
+            return;
+          }
+        }
+
+        let extFound = false;
+        if ((window as any).nostr) {
+          extFound = true;
+        } else {
+          let attempts = 0;
+          await new Promise<void>((resolve) => {
+            const interval = setInterval(() => {
+              attempts++;
+              if ((window as any).nostr) {
+                extFound = true;
+                clearInterval(interval);
+                resolve();
+              } else if (attempts >= 5) { // 500ms
+                clearInterval(interval);
+                resolve();
+              }
+            }, 100);
+          });
+        }
+
+        if (extFound) {
+          setShowLoginModal(true);
+        } else {
+          console.log('No saved profile and no extension found. Generating guest identity...');
+          activeProfile = nostrClient.generateNewProfile(true);
+          setUserProfile(activeProfile);
+          nostrClient.setActiveProfile(activeProfile);
+          setProfiles(prev => ({
+            ...prev,
+            [activeProfile!.pubkey]: activeProfile!
+          }));
+        }
+      };
+      checkExtensionAndInit();
+    } else {
+      setUserProfile(activeProfile);
+      nostrClient.setActiveProfile(activeProfile);
+      setProfiles(prev => ({
+        ...prev,
+        [activeProfile!.pubkey]: activeProfile!
+      }));
+    }
   }, []);
 
   const filteredPlaylists = useMemo(() => {
@@ -491,53 +556,6 @@ export default function App() {
         }
       };
       triggerScan();
-    }
-
-    // Load saved profile or check for extension / generate guest profile
-    let activeProfile = nostrClient.getSavedProfile();
-    if (!activeProfile) {
-      const checkExtensionAndInit = async () => {
-        let extFound = false;
-        if ((window as any).nostr) {
-          extFound = true;
-        } else {
-          let attempts = 0;
-          await new Promise<void>((resolve) => {
-            const interval = setInterval(() => {
-              attempts++;
-              if ((window as any).nostr) {
-                extFound = true;
-                clearInterval(interval);
-                resolve();
-              } else if (attempts >= 5) { // 500ms
-                clearInterval(interval);
-                resolve();
-              }
-            }, 100);
-          });
-        }
-
-        if (extFound) {
-          setShowLoginModal(true);
-        } else {
-          console.log('No saved profile and no extension found. Generating guest identity...');
-          activeProfile = nostrClient.generateNewProfile(true);
-          setUserProfile(activeProfile);
-          nostrClient.setActiveProfile(activeProfile);
-          setProfiles(prev => ({
-            ...prev,
-            [activeProfile!.pubkey]: activeProfile!
-          }));
-        }
-      };
-      checkExtensionAndInit();
-    } else {
-      setUserProfile(activeProfile);
-      nostrClient.setActiveProfile(activeProfile);
-      setProfiles(prev => ({
-        ...prev,
-        [activeProfile.pubkey]: activeProfile
-      }));
     }
 
     // Load initial seeds
@@ -2172,8 +2190,19 @@ export default function App() {
     playlists.forEach(p => {
       if (p.creator && p.creator !== 'Local User' && p.creator !== 'local-user-pubkey') pubkeys.add(p.creator);
     });
+
+    // Include all users discovered via global community lists (the follower graph)
+    Object.keys(globalFollows).forEach(pk => {
+      if (pk && pk !== 'local-user-pubkey') pubkeys.add(pk);
+    });
+    Object.values(globalFollows).forEach(followedList => {
+      (followedList as string[]).forEach(pk => {
+        if (pk && pk !== 'local-user-pubkey') pubkeys.add(pk);
+      });
+    });
+
     return Array.from(pubkeys);
-  }, [tracks, playlists, userProfile?.pubkey]);
+  }, [tracks, playlists, userProfile?.pubkey, globalFollows]);
 
   // Fetch metadata for missing profiles only, checking requestedProfilesRef to avoid redundant requests
   useEffect(() => {
@@ -2838,17 +2867,6 @@ export default function App() {
           onShowOnboarding={() => setShowOnboarding(true)}
           onClose={() => {
             setShowLoginModal(false);
-            // If the user closes the modal without logging in and has no profile, generate a guest one
-            if (!userProfile) {
-              console.log('Login skipped. Generating guest identity...');
-              const guestProfile = nostrClient.generateNewProfile(true);
-              setUserProfile(guestProfile);
-              nostrClient.setActiveProfile(guestProfile);
-              setProfiles(prev => ({
-                ...prev,
-                [guestProfile.pubkey]: guestProfile
-              }));
-            }
           }}
         />
       )}
