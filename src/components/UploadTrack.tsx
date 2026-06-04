@@ -113,6 +113,22 @@ function parseAPICFrame(frameData: Uint8Array): string | undefined {
   return undefined;
 }
 
+const calculateSHA256 = async (blob: Blob): Promise<string> => {
+  try {
+    if (window.crypto && window.crypto.subtle) {
+      const arrayBuffer = await blob.arrayBuffer();
+      const hashBuffer = await window.crypto.subtle.digest('SHA-256', arrayBuffer);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+      return hashHex;
+    }
+  } catch (e) {
+    console.warn("Native Web Crypto SHA-256 failed, falling back to JS library:", e);
+  }
+  const arrayBuffer = await blob.arrayBuffer();
+  return sha256(arrayBuffer);
+};
+
 // Global Parser function to grab tag structures from sliced binary arrays
 async function parseID3Tags(file: File): Promise<{ title?: string; artist?: string; albumArtist?: string; album?: string; genre?: string; coverUrl?: string; trackNumber?: string; discNumber?: string; year?: string; tagSize?: number }> {
   const tags: { title?: string; artist?: string; albumArtist?: string; album?: string; genre?: string; coverUrl?: string; trackNumber?: string; discNumber?: string; year?: string; tagSize?: number } = {};
@@ -393,6 +409,10 @@ interface UploadTrackProps {
   onDone?: () => void;
   onShowLogin?: () => void;
   onUploadStatusChange?: (isUploading: boolean) => void;
+  onTaskStart?: (label: string) => string;
+  onTaskUpdate?: (taskId: string, progress: number, message?: string) => void;
+  onTaskComplete?: (taskId: string, message?: string) => void;
+  onTaskFail?: (taskId: string, message?: string) => void;
   queue: UploadQueueItem[];
   setQueue: React.Dispatch<React.SetStateAction<UploadQueueItem[]>>;
   globalStatus: 'idle' | 'uploading' | 'success' | 'err';
@@ -407,6 +427,10 @@ const UploadTrack = memo(function UploadTrack({
   onDone,
   onShowLogin,
   onUploadStatusChange,
+  onTaskStart,
+  onTaskUpdate,
+  onTaskComplete,
+  onTaskFail,
   queue,
   setQueue,
   globalStatus,
@@ -808,22 +832,6 @@ const UploadTrack = memo(function UploadTrack({
       </div>
     );
   }
-
-  const calculateSHA256 = async (blob: Blob): Promise<string> => {
-    try {
-      if (window.crypto && window.crypto.subtle) {
-        const arrayBuffer = await blob.arrayBuffer();
-        const hashBuffer = await window.crypto.subtle.digest('SHA-256', arrayBuffer);
-        const hashArray = Array.from(new Uint8Array(hashBuffer));
-        const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-        return hashHex;
-      }
-    } catch (e) {
-      console.warn("Native Web Crypto SHA-256 failed, falling back to JS library:", e);
-    }
-    const arrayBuffer = await blob.arrayBuffer();
-    return sha256(arrayBuffer);
-  };
 
   const getAudioDuration = (audioFile: File): Promise<number> => {
     return new Promise((resolve) => {
@@ -1327,6 +1335,8 @@ const UploadTrack = memo(function UploadTrack({
     setGlobalStatus('uploading');
     onUploadStatusChange?.(true);
 
+    const taskId = onTaskStart?.(`Uploading ${queue.length} ${queue.length === 1 ? 'song' : 'songs'}...`);
+
     // Paranoia Mode: Generate a fresh anonymous identity for this entire batch
     let batchTempKey: string | undefined;
     const settings = nostrClient.getSettings();
@@ -1346,11 +1356,17 @@ const UploadTrack = memo(function UploadTrack({
     // Cache library tracks once before the loop
     const allLocalTracks = await getAllTracks();
 
-    for (let i = 0; i < queue.length; i++) {
+    try {
+      for (let i = 0; i < queue.length; i++) {
       let item = queue[i];
       if (item.status === 'success' && (!item.companion || item.companion.status === 'success')) continue;
 
       const logId = `log-${item.id}-${Date.now()}`;
+
+      if (taskId && onTaskUpdate) {
+        const overallProgress = Math.round((i / queue.length) * 100);
+        onTaskUpdate(taskId, overallProgress, `Processing: ${item.title || item.file.name}`);
+      }
       let finalCoverUrl = item.coverUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60';
 
       try {
@@ -1403,6 +1419,12 @@ const UploadTrack = memo(function UploadTrack({
               // Try upload
               const report = await nostrClient.uploadToBlossom(item.file, sha256Hex, (p) => {
                 updateItemMetadata(i, { progress: p });
+                // Sub-task progress update
+                if (taskId && onTaskUpdate) {
+                  const baseProgress = (i / queue.length) * 100;
+                  const stepProgress = (p / queue.length);
+                  onTaskUpdate(taskId, Math.round(baseProgress + stepProgress));
+                }
               }, batchTempKey, server);
               return { ...report, reused: false };
             };
@@ -1607,6 +1629,12 @@ const UploadTrack = memo(function UploadTrack({
 
                 const report = await nostrClient.uploadToBlossom(companionFile, sha256HexComp, (p) => {
                   updateCompanionMetadata(i, { progress: p });
+                  // Sub-task progress update
+                  if (taskId && onTaskUpdate) {
+                    const baseProgress = (i / queue.length) * 100;
+                    const stepProgress = (p / queue.length);
+                    onTaskUpdate(taskId, Math.round(baseProgress + stepProgress));
+                  }
                 }, batchTempKey, server);
                 return { ...report, reused: false };
               };
@@ -1710,9 +1738,18 @@ const UploadTrack = memo(function UploadTrack({
         await nostrClient.sleep(350);
       }
       loadHistory();
-    }
+      }
 
-    setGlobalStatus('success');
+      if (taskId && onTaskComplete) {
+      onTaskComplete(taskId, `Successfully uploaded ${queue.length} ${queue.length === 1 ? 'song' : 'songs'}!`);
+      }
+      } catch (batchErr: any) {
+      if (taskId && onTaskFail) {
+      onTaskFail(taskId, batchErr?.message || 'Batch upload failed');
+      }
+      }
+
+      setGlobalStatus('success');
     onUploadStatusChange?.(false);
   };
 

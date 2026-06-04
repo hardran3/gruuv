@@ -85,9 +85,23 @@ const AlbumCard = memo(function AlbumCard({
   const bestVersion = album.bestVersion;
 
   const isFlacOnly = useMemo(() => {
+    // Fast check: if no FLACs at all, skip
     const fmts = album.availableFormats.map(f => f.toUpperCase());
-    return fmts.includes('FLAC') && !fmts.includes('MP3');
-  }, [album.availableFormats]);
+    if (!fmts.includes('FLAC')) return false;
+
+    // Group by logical track (title) to see if ANY track is missing an MP3 companion
+    const trackFormats = new Map<string, { hasFlac: boolean, hasMp3: boolean }>();
+    album.tracks.forEach(t => {
+      const titleKey = (t.title || '').toLowerCase().trim();
+      const fmt = (t.format || '').toLowerCase();
+      if (!trackFormats.has(titleKey)) trackFormats.set(titleKey, { hasFlac: false, hasMp3: false });
+      const state = trackFormats.get(titleKey)!;
+      if (fmt === 'flac') state.hasFlac = true;
+      if (fmt === 'mp3') state.hasMp3 = true;
+    });
+
+    return Array.from(trackFormats.values()).some(state => state.hasFlac && !state.hasMp3);
+  }, [album.tracks, album.availableFormats]);
 
   const isInLibrary = useMemo(() => {
     if (!libraryPresence) return false;

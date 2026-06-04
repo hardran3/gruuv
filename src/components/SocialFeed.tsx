@@ -237,11 +237,27 @@ const SocialFeed = memo(function SocialFeed({
         {/* FLAC-Only Converter Section */}
         {useMemo(() => {
           const albums = groupTracksIntoAlbums(tracks);
-          const flacOnly = albums.filter(a => {
+          const needsEnhancement = albums.filter(a => {
+            // Fast check: if no FLACs, skip immediately
             const fmts = a.availableFormats.map(f => f.toUpperCase());
-            return fmts.includes('FLAC') && !fmts.includes('MP3');
+            if (!fmts.includes('FLAC')) return false;
+
+            // Group by logical track (title)
+            const trackFormats = new Map<string, { hasFlac: boolean, hasMp3: boolean }>();
+            a.tracks.forEach(t => {
+              const titleKey = (t.title || '').toLowerCase().trim();
+              const fmt = (t.format || '').toLowerCase();
+              if (!trackFormats.has(titleKey)) trackFormats.set(titleKey, { hasFlac: false, hasMp3: false });
+              const state = trackFormats.get(titleKey)!;
+              if (fmt === 'flac') state.hasFlac = true;
+              if (fmt === 'mp3') state.hasMp3 = true;
+            });
+
+            // Include if ANY track has a FLAC version but no MP3 version
+            return Array.from(trackFormats.values()).some(state => state.hasFlac && !state.hasMp3);
           });
-          if (flacOnly.length === 0) return null;
+
+          if (needsEnhancement.length === 0) return null;
 
           return (
             <section className="space-y-6">
@@ -256,7 +272,7 @@ const SocialFeed = memo(function SocialFeed({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {flacOnly.slice(0, 12).map((album) => (
+                {needsEnhancement.slice(0, 12).map((album) => (
                   <AlbumCard
                     key={`flac-convert-${album.id}`}
                     album={album}

@@ -1306,6 +1306,18 @@ export default function App() {
     });
   }, []);
 
+  const startTask = useCallback((label: string, type: 'import' | 'upload' | 'broadcast' = 'import') => {
+    const taskId = `${type}-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
+    setActiveTasks(prev => [...prev, {
+      id: taskId,
+      type,
+      label,
+      progress: 0,
+      status: 'pending'
+    }]);
+    return taskId;
+  }, []);
+
   const completeTask = useCallback((taskId: string, message?: string) => {
     updateTask(taskId, { progress: 100, status: 'success', message });
     setTimeout(() => {
@@ -1334,192 +1346,234 @@ export default function App() {
     setActiveTasks(prev => [...prev, {
       id: taskId,
       type: 'upload',
-      label: `Converting "${album.name}" to MP3`,
+      label: `Enhancing "${album.name}" to MP3`,
       progress: 0,
       status: 'pending'
     }]);
 
     try {
-      const flacTracks = album.bestTracks.filter(t => (t.format || '').toLowerCase() === 'flac');
-      const total = flacTracks.length;
+      // Group tracks by logical song (title) to determine what needs converting vs cloning
+      const tracksByTitle = new Map<string, Track[]>();
+      album.tracks.forEach(t => {
+        const titleKey = (t.title || '').toLowerCase().trim();
+        if (!tracksByTitle.has(titleKey)) tracksByTitle.set(titleKey, []);
+        tracksByTitle.get(titleKey)!.push(t);
+      });
+
+      const toConvert: Track[] = [];
+      const toClone: Track[] = [];
+
+      for (const versions of Array.from(tracksByTitle.values())) {
+        const mp3Versions = versions.filter(v => (v.format || '').toLowerCase() === 'mp3');
+        const flacVersions = versions.filter(v => (v.format || '').toLowerCase() === 'flac');
+
+        if (mp3Versions.length > 0) {
+          // Song already has an MP3 version. Pick the best one and clone to library.
+          const bestMp3 = [...mp3Versions].sort((a, b) => (parseInt(b.bitrate || '0') - parseInt(a.bitrate || '0')))[0];
+          toClone.push(bestMp3);
+        } else if (flacVersions.length > 0) {
+          // Missing MP3. We'll convert the FLAC.
+          toConvert.push(flacVersions[0]);
+        }
+      }
+
+      const total = toConvert.length + toClone.length;
       let completed = 0;
 
-      // Ensure worker is ready before starting the batch
-      const checkWorkerReady = async (attempts = 0): Promise<void> => {
-        if (attempts > 50) throw new Error('Conversion engine failed to initialize (timeout)');
-        
-        const isReady = await new Promise<boolean>((resolve) => {
-          const worker = conversionWorkerRef.current;
-          if (!worker) return resolve(false);
-          
-          const id = `ready-check-${Date.now()}`;
-          const handler = (e: MessageEvent) => {
-            const { type, data } = e.data;
-            if (type === 'encodeMp3Error' && data.id === id && data.error === 'lamejs not loaded') {
-              worker.removeEventListener('message', handler);
-              resolve(false);
-            } else if (type === 'ready-confirmed' || (type === 'encodeMp3Error' && data.id === id)) {
-              // If we get any other error, it means the function at least ran
-              worker.removeEventListener('message', handler);
-              resolve(true);
-            }
-          };
-          worker.addEventListener('message', handler);
-          worker.postMessage({ type: 'check-ready', data: { id } });
-          setTimeout(() => {
-            worker.removeEventListener('message', handler);
-            resolve(false);
-          }, 100);
-        });
-
-        if (!isReady) {
-          await new Promise(r => setTimeout(r, 100));
-          return checkWorkerReady(attempts + 1);
-        }
-      };
-
-      await checkWorkerReady();
-
-      for (const track of flacTracks) {
+      // 1. First, process already existing MP3s (clone them to user's library)
+      for (const track of toClone) {
         updateTask(taskId, { 
           progress: Math.round((completed / total) * 100),
-          message: `Processing "${track.title}"...`
+          message: `Adding existing MP3: "${track.title}"...`
         });
 
-        // 1. Fetch FLAC blob
-        const res = await fetch(track.url);
-        const flacBlob = await res.blob();
-
-        // 2. Decode FLAC
-        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-        const arrayBuffer = await flacBlob.arrayBuffer();
-        const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-        
-        const sampleRate = audioBuffer.sampleRate;
-        const leftChannel = audioBuffer.getChannelData(0);
-        const rightChannel = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : new Float32Array(leftChannel.length);
-
-        // 3. Encode to MP3 using persistent worker
-        const mp3Buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
-          const worker = conversionWorkerRef.current;
-          if (!worker) {
-            reject(new Error('Conversion worker not initialized'));
-            return;
-          }
-
-          const id = `convert-${track.id}`;
-          
-          const handleMessage = (e: MessageEvent) => {
-            const { type, data } = e.data;
-            if (type === 'encodeMp3Result' && data.id === id) {
-              worker.removeEventListener('message', handleMessage);
-              resolve(data.buffer);
-            } else if (type === 'encodeMp3Error' && data.id === id) {
-              worker.removeEventListener('message', handleMessage);
-              reject(new Error(data.error));
-            }
-          };
-
-          worker.addEventListener('message', handleMessage);
-
-          const lBuffer = leftChannel.buffer.slice(0);
-          const rBuffer = rightChannel.buffer.slice(0);
-          
-          worker.postMessage({
-            type: 'encodeMp3',
-            data: {
-              id,
-              leftChannel: new Float32Array(lBuffer),
-              rightChannel: new Float32Array(rBuffer),
-              sampleRate,
-              bitrate
-            }
-          }, [lBuffer, rBuffer]);
-        });
-
-        const mp3Blob = new Blob([mp3Buffer], { type: 'audio/mpeg' });
-        const mp3File = new File([mp3Blob], `${track.title}.mp3`, { type: 'audio/mpeg' });
-
-        // 4. Calculate hash
-        const sha256Hex = await (async (blob: Blob): Promise<string> => {
-          const ab = await blob.arrayBuffer();
-          const hashBuffer = await crypto.subtle.digest('SHA-256', ab);
-          return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
-        })(mp3File);
-
-        // 5. Check Blossom and Upload (Dynamic Failover)
-        const candidates = nostrClient.getAllBlossomServers();
-        let uploadReport: import('./types').UploadReport | undefined;
-        let cdnUrl = '';
-
-        const tryUpload = async (server: string) => {
-          const cleanUrl = server.replace(/\/+$/, '');
-          const fileUrl = `${cleanUrl}/${sha256Hex}`;
-          
-          try {
-            const checkRes = await fetch(fileUrl, { method: 'HEAD' });
-            if (checkRes.ok) {
-              return { url: fileUrl, server: cleanUrl, sha256: sha256Hex };
-            }
-          } catch (_) {}
-
-          return await nostrClient.uploadToBlossom(mp3File, sha256Hex, undefined, undefined, server);
-        };
-
-        for (const server of candidates) {
-          try {
-            const result = await tryUpload(server);
-            uploadReport = result;
-            cdnUrl = result.url;
-            break;
-          } catch (err) {
-            console.warn(`Blossom candidate ${server} failed during conversion:`, err);
-          }
-        }
-
-        if (!uploadReport) {
-          throw new Error('All Blossom servers failed during conversion.');
-        }
-
-        // 6. Background Mirroring
-        nostrClient.mirrorToAllBlossomServers(cdnUrl, sha256Hex, undefined, mp3File.size);
-
-        // 7. Check Local DB and Publish
         const allLocalTracks = await getAllTracks();
-        const existing = allLocalTracks.find(t => t.sha256 === sha256Hex && t.pubkey === userProfile.pubkey);
+        const existing = allLocalTracks.find(t => t.sha256 === track.sha256 && t.pubkey === userProfile.pubkey);
         
         if (!existing) {
-          const trackData: any = {
-            ...track,
-            url: cdnUrl,
-            size: mp3File.size,
-            bitrate: `${bitrate}kbps`,
-            sha256: sha256Hex,
-            format: 'mp3',
-            mime: 'audio/mpeg'
+          await nostrClient.cloneTrackToLibrary(track, userProfile);
+        }
+        completed++;
+      }
+
+      // 2. Second, process conversions for missing tracks
+      if (toConvert.length > 0) {
+        // Ensure worker is ready before starting the batch
+        const checkWorkerReady = async (attempts = 0): Promise<void> => {
+          if (attempts > 50) throw new Error('Conversion engine failed to initialize (timeout)');
+          
+          const isReady = await new Promise<boolean>((resolve) => {
+            const worker = conversionWorkerRef.current;
+            if (!worker) return resolve(false);
+            
+            const id = `ready-check-${Date.now()}`;
+            const handler = (e: MessageEvent) => {
+              const { type, data } = e.data;
+              if (type === 'encodeMp3Error' && data.id === id && data.error === 'lamejs not loaded') {
+                worker.removeEventListener('message', handler);
+                resolve(false);
+              } else if (type === 'ready-confirmed' || (type === 'encodeMp3Error' && data.id === id)) {
+                worker.removeEventListener('message', handler);
+                resolve(true);
+              }
+            };
+            worker.addEventListener('message', handler);
+            worker.postMessage({ type: 'check-ready', data: { id } });
+            setTimeout(() => {
+              worker.removeEventListener('message', handler);
+              resolve(false);
+            }, 100);
+          });
+
+          if (!isReady) {
+            await new Promise(r => setTimeout(r, 100));
+            return checkWorkerReady(attempts + 1);
+          }
+        };
+
+        await checkWorkerReady();
+
+        for (const track of toConvert) {
+          updateTask(taskId, { 
+            progress: Math.round((completed / total) * 100),
+            message: `Converting "${track.title}"...`
+          });
+
+          // 1. Fetch FLAC blob
+          const res = await fetch(track.url);
+          const flacBlob = await res.blob();
+
+          // 2. Decode FLAC
+          const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+          const arrayBuffer = await flacBlob.arrayBuffer();
+          const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+          
+          const sampleRate = audioBuffer.sampleRate;
+          const leftChannel = audioBuffer.getChannelData(0);
+          const rightChannel = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : new Float32Array(leftChannel.length);
+
+          // 3. Encode to MP3 using persistent worker
+          const mp3Buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+            const worker = conversionWorkerRef.current;
+            if (!worker) {
+              reject(new Error('Conversion worker not initialized'));
+              return;
+            }
+
+            const id = `convert-${track.id}`;
+            
+            const handleMessage = (e: MessageEvent) => {
+              const { type, data } = e.data;
+              if (type === 'encodeMp3Result' && data.id === id) {
+                worker.removeEventListener('message', handleMessage);
+                resolve(data.buffer);
+              } else if (type === 'encodeMp3Error' && data.id === id) {
+                worker.removeEventListener('message', handleMessage);
+                reject(new Error(data.error));
+              }
+            };
+
+            worker.addEventListener('message', handleMessage);
+
+            const lBuffer = leftChannel.buffer.slice(0);
+            const rBuffer = rightChannel.buffer.slice(0);
+            
+            worker.postMessage({
+              type: 'encodeMp3',
+              data: {
+                id,
+                leftChannel: new Float32Array(lBuffer),
+                rightChannel: new Float32Array(rBuffer),
+                sampleRate,
+                bitrate
+              }
+            }, [lBuffer, rBuffer]);
+          });
+
+          const mp3Blob = new Blob([mp3Buffer], { type: 'audio/mpeg' });
+          const mp3File = new File([mp3Blob], `${track.title}.mp3`, { type: 'audio/mpeg' });
+
+          // 4. Calculate hash
+          const sha256Hex = await (async (blob: Blob): Promise<string> => {
+            const ab = await blob.arrayBuffer();
+            const hashBuffer = await crypto.subtle.digest('SHA-256', ab);
+            return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+          })(mp3File);
+
+          // 5. Check Blossom and Upload (Dynamic Failover)
+          const candidates = nostrClient.getAllBlossomServers();
+          let uploadReport: import('./types').UploadReport | undefined;
+          let cdnUrl = '';
+
+          const tryUpload = async (server: string) => {
+            const cleanUrl = server.replace(/\/+$/, '');
+            const fileUrl = `${cleanUrl}/${sha256Hex}`;
+            
+            try {
+              const checkRes = await fetch(fileUrl, { method: 'HEAD' });
+              if (checkRes.ok) {
+                return { url: fileUrl, server: cleanUrl, sha256: sha256Hex };
+              }
+            } catch (_) {}
+
+            return await nostrClient.uploadToBlossom(mp3File, sha256Hex, undefined, undefined, server);
           };
 
-          // CRITICAL: Delete identity and cache state so it publishes as a distinct, new event.
-          // This prevents it from overwriting the source FLAC version.
-          delete trackData.id;
-          delete trackData.dTag;
-          delete trackData.createdAt;
-          delete trackData.seenEventIds;
-          delete trackData.seenPubkeys;
-          delete trackData.deleted;
-          delete trackData.lastPublishReport;
-          delete trackData.lastUploadReport;
-          
-          await nostrClient.publishTrack(trackData, userProfile, uploadReport);
-        }
+          for (const server of candidates) {
+            try {
+              const result = await tryUpload(server);
+              uploadReport = result;
+              cdnUrl = result.url;
+              break;
+            } catch (err) {
+              console.warn(`Blossom candidate ${server} failed during conversion:`, err);
+            }
+          }
 
-        completed++;
+          if (!uploadReport) {
+            throw new Error('All Blossom servers failed during conversion.');
+          }
+
+          // 6. Background Mirroring
+          nostrClient.mirrorToAllBlossomServers(cdnUrl, sha256Hex, undefined, mp3File.size);
+
+          // 7. Check Local DB and Publish
+          const allLocalTracks = await getAllTracks();
+          const existing = allLocalTracks.find(t => t.sha256 === sha256Hex && t.pubkey === userProfile.pubkey);
+          
+          if (!existing) {
+            const trackData: any = {
+              ...track,
+              url: cdnUrl,
+              size: mp3File.size,
+              bitrate: `${bitrate}kbps`,
+              sha256: sha256Hex,
+              format: 'mp3',
+              mime: 'audio/mpeg'
+            };
+
+            // CRITICAL: Delete identity and cache state so it publishes as a distinct, new event.
+            // This prevents it from overwriting the source FLAC version.
+            delete trackData.id;
+            delete trackData.dTag;
+            delete trackData.createdAt;
+            delete trackData.seenEventIds;
+            delete trackData.seenPubkeys;
+            delete trackData.deleted;
+            delete trackData.lastPublishReport;
+            delete trackData.lastUploadReport;
+            
+            await nostrClient.publishTrack(trackData, userProfile, uploadReport);
+          }
+
+          completed++;
+        }
       }
 
       completeTask(taskId, `Upgraded "${album.name}" to MP3!`);
     } catch (err: any) {
       console.error('FLAC conversion failed:', err);
-      failTask(taskId, err?.message || 'Conversion failed');
+      failTask(taskId, err?.message || 'Enhancement failed');
     }
   }, [userProfile, connectionSettings, updateTask, completeTask, failTask]);
 
@@ -2556,6 +2610,10 @@ export default function App() {
                   onDone={handleUploadDone}
                   onShowLogin={handleShowLogin}
                   onUploadStatusChange={setIsUploading}
+                  onTaskStart={(label) => startTask(label, 'upload')}
+                  onTaskUpdate={(id, p, msg) => updateTask(id, { progress: p, message: msg })}
+                  onTaskComplete={completeTask}
+                  onTaskFail={failTask}
                   queue={uploadQueue}
                   setQueue={setUploadQueue}
                   globalStatus={uploadGlobalStatus}
