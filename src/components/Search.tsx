@@ -137,6 +137,7 @@ const Search = memo(function Search({
       !t.deleted && (
         t.title.toLowerCase().includes(query) ||
         t.artist.toLowerCase().includes(query) ||
+        (t.albumArtist || '').toLowerCase().includes(query) ||
         (t.album || '').toLowerCase().includes(query) ||
         (t.genre && t.genre.toLowerCase().includes(query))
       )
@@ -146,10 +147,20 @@ const Search = memo(function Search({
   const searchFilteredAlbums = useMemo(() => {
     if (!isActive || !deferredSearchQuery) return [];
     const query = deferredSearchQuery.toLowerCase().trim();
-    return albums.filter(a => 
-      a.name.toLowerCase().includes(query) ||
-      a.artist.toLowerCase().includes(query)
-    );
+    
+    return albums.filter(a => {
+      // 1. Match Album Name
+      if (a.name.toLowerCase().includes(query)) return true;
+      
+      // 2. Match primary Album Artist
+      if (a.artist.toLowerCase().includes(query)) return true;
+
+      // 3. Scan tracks for guest artists or track titles
+      return a.tracks.some(t => 
+        t.title.toLowerCase().includes(query) ||
+        t.artist.toLowerCase().includes(query)
+      );
+    });
   }, [albums, deferredSearchQuery, isActive]);
 
   const currentAlbumGroup = useMemo(() => {
@@ -209,25 +220,51 @@ const Search = memo(function Search({
   }, [currentAlbumGroup, selectedVersion, drillDownView]);
 
   const artists = useMemo(() => {
+    if (!isActive || !deferredSearchQuery) return [];
+    const query = deferredSearchQuery.toLowerCase().trim();
     const artistMap = new Map<string, { count: number; images: string[] }>();
+
     searchFilteredAlbums.forEach(album => {
-      const existing = artistMap.get(album.artist);
-      if (existing) {
-        existing.count += album.tracks.length;
-        if (album.image && existing.images.length < 4 && !existing.images.includes(album.image)) {
-          existing.images.push(album.image);
+      // 1. Add the primary Album Artist if they match the query
+      if (album.artist.toLowerCase().includes(query)) {
+        const existing = artistMap.get(album.artist);
+        if (existing) {
+          existing.count += album.tracks.length;
+          if (album.image && existing.images.length < 4 && !existing.images.includes(album.image)) {
+            existing.images.push(album.image);
+          }
+        } else {
+          artistMap.set(album.artist, { 
+            count: album.tracks.length, 
+            images: album.image ? [album.image] : [] 
+          });
         }
-      } else {
-        artistMap.set(album.artist, { 
-          count: album.tracks.length, 
-          images: album.image ? [album.image] : [] 
-        });
       }
+
+      // 2. Scan tracks for OTHER matching artists (e.g. guests/features)
+      album.tracks.forEach(t => {
+        const trackArtist = (t.artist || '').trim();
+        if (trackArtist && trackArtist !== album.artist && trackArtist.toLowerCase().includes(query)) {
+          const existing = artistMap.get(trackArtist);
+          if (existing) {
+            existing.count += 1;
+            if (album.image && existing.images.length < 4 && !existing.images.includes(album.image)) {
+              existing.images.push(album.image);
+            }
+          } else {
+            artistMap.set(trackArtist, {
+              count: 1,
+              images: album.image ? [album.image] : []
+            });
+          }
+        }
+      });
     });
+
     return Array.from(artistMap.entries())
       .map(([name, data]) => ({ name, count: data.count, images: data.images }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [searchFilteredAlbums]);
+  }, [searchFilteredAlbums, isActive, deferredSearchQuery]);
 
   const filteredPlaylists = useMemo(() => {
     let result = playlists;
