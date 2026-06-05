@@ -1444,6 +1444,7 @@ const UploadTrack = memo(function UploadTrack({
 
     // Cache library tracks once before the loop
     const allLocalTracks = await getAllTracks();
+    const processedCovers = new Map<string, string>(); // inputUrl -> blossomUrl
 
     try {
       for (let i = 0; i < queue.length; i++) {
@@ -1529,6 +1530,7 @@ const UploadTrack = memo(function UploadTrack({
               };
 
               // Logic: Try current main, if fails or not set, search candidates
+              let failedServer: string | null = null;
               if (currentMainBlossom) {
                 try {
                   const result = await tryUpload(currentMainBlossom);
@@ -1537,12 +1539,14 @@ const UploadTrack = memo(function UploadTrack({
                   if (result.reused) updateItemMetadata(i, { progress: 100, message: 'Reused' });
                 } catch (err) {
                   console.warn(`Chosen Blossom ${currentMainBlossom} failed, searching for new main...`, err);
+                  failedServer = currentMainBlossom;
                   currentMainBlossom = null;
                 }
               }
 
               if (!currentMainBlossom) {
                 for (const server of candidates) {
+                  if (server === failedServer) continue; // Skip the one that just failed as main
                   try {
                     console.log(`Trying Blossom candidate: ${server}`);
                     const result = await tryUpload(server);
@@ -1565,35 +1569,45 @@ const UploadTrack = memo(function UploadTrack({
               // 3. Cover Art
               const isLikelyBlossom = item.coverUrl?.match(/[0-9a-f]{64}(\.[a-zA-Z0-9]+)?$/i) && item.coverUrl.startsWith('http');
               if (item.coverUrl && !isLikelyBlossom) {
-                try {
-                  const artRes = await fetch(item.coverUrl);
-                  const artBlob = await artRes.blob();
-                  if (artBlob && artBlob.size > 0) {
-                    const ext = artBlob.type === 'image/png' ? 'png' : 'jpg';
-                    const artFile = new File([artBlob], `cover_${sha256Hex.slice(0, 10)}.${ext}`, { type: artBlob.type });
-                    const artSha256 = await calculateSHA256(artFile);
-
-                    // Check if cover art already exists on current main Blossom server
-                    const cleanMain = currentMainBlossom!.replace(/\/+$/, '');
-                    const coverCheckUrl = `${cleanMain}/${artSha256}`;
-
-                    const coverExists = await verifyBlossomUrl(coverCheckUrl);
-
-                    if (coverExists) {
-                      finalCoverUrl = coverCheckUrl;
-                    } else {
-                      const coverReport = await nostrClient.uploadToBlossom(artFile, artSha256, undefined, batchTempKey, currentMainBlossom!);
-                      if (coverReport.url) finalCoverUrl = coverReport.url;
-                    }
-                    }
-
-                } catch (e) {
-                  console.warn('Direct cover fetch failed, trying server-side mirror (BUD-06):', e);
+                // Check batch cache first to avoid redundant uploads/mirrors
+                if (processedCovers.has(item.coverUrl)) {
+                  finalCoverUrl = processedCovers.get(item.coverUrl)!;
+                } else {
                   try {
-                    const mirroredUrl = await nostrClient.mirrorToBlossom(currentMainBlossom!, item.coverUrl, undefined, batchTempKey);
-                    if (mirroredUrl) finalCoverUrl = mirroredUrl;
-                  } catch (mirrorErr) {
-                    console.warn('Server-side cover mirroring also failed, using original URL:', mirrorErr);
+                    const artRes = await fetch(item.coverUrl);
+                    const artBlob = await artRes.blob();
+                    if (artBlob && artBlob.size > 0) {
+                      const ext = artBlob.type === 'image/png' ? 'png' : 'jpg';
+                      const artFile = new File([artBlob], `cover_${sha256Hex.slice(0, 10)}.${ext}`, { type: artBlob.type });
+                      const artSha256 = await calculateSHA256(artFile);
+
+                      // Check if cover art already exists on current main Blossom server
+                      const cleanMain = currentMainBlossom!.replace(/\/+$/, '');
+                      const coverCheckUrl = `${cleanMain}/${artSha256}`;
+
+                      const coverExists = await verifyBlossomUrl(coverCheckUrl);
+
+                      if (coverExists) {
+                        finalCoverUrl = coverCheckUrl;
+                      } else {
+                        const coverReport = await nostrClient.uploadToBlossom(artFile, artSha256, undefined, batchTempKey, currentMainBlossom!);
+                        if (coverReport.url) finalCoverUrl = coverReport.url;
+                      }
+                      
+                      // Cache the result for subsequent tracks in this batch
+                      processedCovers.set(item.coverUrl, finalCoverUrl);
+                    }
+                  } catch (e) {
+                    console.warn('Direct cover fetch failed, trying server-side mirror (BUD-06):', e);
+                    try {
+                      const mirroredUrl = await nostrClient.mirrorToBlossom(currentMainBlossom!, item.coverUrl, undefined, batchTempKey);
+                      if (mirroredUrl) {
+                        finalCoverUrl = mirroredUrl;
+                        processedCovers.set(item.coverUrl, finalCoverUrl);
+                      }
+                    } catch (mirrorErr) {
+                      console.warn('Server-side cover mirroring also failed, using original URL:', mirrorErr);
+                    }
                   }
                 }
               }

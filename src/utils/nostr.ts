@@ -2538,7 +2538,7 @@ class NostrBlossomManager {
     for (const strategy of strategies) {
       if (uploadSuccess) break;
 
-      // Generate a fresh auth header for each endpoint/method strategy to satisfy strict NIP-98 servers
+      // Generate a fresh auth header for each endpoint/method strategy
       const authHeader = await this.getBlossomAuthHeader('upload', sha256Hex, cleanServerUrl, file, tempPrivKey, strategy.method, strategy.endpoint);
 
       for (const prefix of ['Nostr ', 'Blossom ']) {
@@ -2558,8 +2558,22 @@ class NostrBlossomManager {
           uploadSuccess = true;
           break;
         } catch (err: any) {
-          console.warn(`${strategy.method} to ${strategy.endpoint} with prefix "${prefix}" failed:`, err);
+          const status = err?.message?.match(/status (\d+)/)?.[1];
+          console.warn(`${strategy.method} to ${strategy.endpoint} with prefix "${prefix}" failed: Status ${status || 'unknown'}`);
           lastError = err;
+
+          // Short-circuit: If the file is too big (413) or unsupported type (415), 
+          // stop trying other strategies for THIS server.
+          if (status === '413' || status === '415') {
+            throw new Error(`Server policy rejection: ${status === '413' ? 'File too large' : 'Unsupported file type'}`);
+          }
+
+          // Optimization: If the endpoint itself doesn't exist (404), 
+          // don't bother trying the other auth prefix for the SAME endpoint.
+          if (status === '404') {
+            console.log(`Endpoint ${strategy.endpoint} not found, skipping other auth variants.`);
+            break; 
+          }
         }
       }
     }
