@@ -200,8 +200,7 @@ export interface AlbumGroup {
 }
 
 export interface AlbumVersion {
-  id: string; // unique identifier: pubkey:format
-  pubkey: string;
+  id: string; // unique identifier: now just the format (e.g. FLAC)
   format: string;
   tracks: Track[];
   formatSummary: string;

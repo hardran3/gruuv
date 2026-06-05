@@ -407,7 +407,7 @@ const TrackList = memo(function TrackList({
                               {group.versions.map(v => {
                                 const albumKey = `${group.title}-${group.artist}`;
                                 const isSelected = selectedVersions[albumKey] === v.id || 
-                                                   (!selectedVersions[albumKey] && v.id === `${group.bestVersion?.pubkey}:${normalizeFormat(group.bestVersion?.format || '').toUpperCase()}`);
+                                                   (!selectedVersions[albumKey] && v.id === normalizeFormat(group.bestVersion?.format || '').toUpperCase());
                                 return (
                                   <button
                                     key={v.id}
@@ -423,9 +423,6 @@ const TrackList = memo(function TrackList({
                                     <div className="flex items-center justify-between font-bold">
                                       <span>{v.format}</span>
                                       {isSelected && <span className="text-[8px] text-orange-500">ACTIVE</span>}
-                                    </div>
-                                    <div className="text-[9px] opacity-60 truncate">
-                                      by {v.pubkey.slice(0, 12)}...
                                     </div>
                                   </button>
                                 );

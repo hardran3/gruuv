@@ -563,7 +563,7 @@ interface ExploreProps {
                           : 'bg-orange-500/10 border-orange-500/20 text-orange-400 hover:bg-orange-500/20'
                       }`}
                     >
-                      <span>{selectedVersion ? selectedVersion.split(':')[1] : normalizeFormat(effectiveBestVersion?.format || '')}</span>
+                      <span>{selectedVersion || normalizeFormat(effectiveBestVersion?.format || '')}</span>
                       {effectiveBestVersion?.bitrate && (
                         <>
                           <span className="opacity-30">•</span>
@@ -579,7 +579,7 @@ interface ExploreProps {
                           Available Versions
                         </p>
                         {albumVersions.map(v => {
-                          const isSelected = selectedVersion === v.id || (!selectedVersion && v.id === `${effectiveBestVersion?.pubkey}:${normalizeFormat(effectiveBestVersion?.format || '').toUpperCase()}`);
+                          const isSelected = selectedVersion === v.id || (!selectedVersion && v.id === normalizeFormat(effectiveBestVersion?.format || '').toUpperCase());
                           return (
                             <button
                               key={v.id}
@@ -595,9 +595,6 @@ interface ExploreProps {
                               <div className="flex items-center justify-between font-bold">
                                 <span>{v.format}</span>
                                 {isSelected && <span className="text-[8px] text-orange-500">ACTIVE</span>}
-                              </div>
-                              <div className="text-[9px] opacity-60 truncate">
-                                by {v.pubkey.slice(0, 12)}...
                               </div>
                             </button>
                           );

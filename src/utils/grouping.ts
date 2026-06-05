@@ -24,8 +24,7 @@ export interface AlbumGroup {
 }
 
 export interface AlbumVersion {
-  id: string; // unique identifier: pubkey:format
-  pubkey: string;
+  id: string; // unique identifier: now just the format (e.g. FLAC)
   format: string;
   tracks: Track[];
   formatSummary: string;
@@ -168,20 +167,18 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
     match.tracks.push(track);
   });
 
-  // Second pass: group versions by (pubkey, format) and analyze formats
+  // Second pass: group versions by format only and analyze formats
   groups.forEach(group => {
-    const versionsMap = new Map<string, Track[]>();
+    const formatMap = new Map<string, Track[]>();
     const formats = new Set<string>();
     const pks = new Set<string>();
     let maxBitrate = 0;
 
     group.tracks.forEach(t => {
       const format = normalizeFormat(t.format || '').toUpperCase() || 'UNKNOWN';
-      const versionId = `${t.pubkey}:${format}`;
-      
-      const v = versionsMap.get(versionId) || [];
+      const v = formatMap.get(format) || [];
       v.push(t);
-      versionsMap.set(versionId, v);
+      formatMap.set(format, v);
       
       pks.add(t.pubkey);
       if (format !== 'UNKNOWN') formats.add(format);
@@ -192,15 +189,16 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
       }
     });
 
-    group.versions = Array.from(versionsMap.entries()).map(([versionId, vTracks]) => {
-      const parts = versionId.split(':');
-      const pubkey = parts[0];
-      const format = parts[1];
+    group.versions = Array.from(formatMap.entries()).map(([format, vTracks]) => {
+      // For each format group, we need to pick the "best" version of each song
+      // to ensure the version list is deduplicated.
+      const trackGroups = groupTracksByVersion(vTracks, settings, userPubkey);
+      const dedupedTracks = trackGroups.map(tg => tg.bestVersion).sort(sortTracks);
+
       return {
-        id: versionId,
-        pubkey,
+        id: format,
         format,
-        tracks: vTracks,
+        tracks: dedupedTracks,
         formatSummary: format
       };
     });
