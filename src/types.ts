@@ -165,11 +165,12 @@ export interface UploadQueueItem {
   year: string;
   duration: number;
   tagSize?: number;
-  status: 'pending' | 'hashing' | 'uploading' | 'publishing' | 'success' | 'err';
+  status: 'pending' | 'hashing' | 'uploading' | 'publishing' | 'cloning' | 'success' | 'err';
   progress: number;
   error?: string;
   message?: string;
   resultTrack?: Track;
+  metadataMatch?: Track;
 }
 
 export interface MusicalProfile {

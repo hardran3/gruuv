@@ -2742,6 +2742,9 @@ export default function App() {
                   setGlobalStatus={setUploadGlobalStatus}
                   selectedIndex={uploadSelectedIndex}
                   setSelectedIndex={setUploadSelectedIndex}
+                  tracks={tracks}
+                  onCloneTrack={handleCloneTrack}
+                  onPlayTrack={playTrack}
                 />
               </div>
 
