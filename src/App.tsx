@@ -732,6 +732,9 @@ export default function App() {
 
   // Flush incoming buffered batches to states/IndexedDB
   const flushBatchUpdates = useCallback(() => {
+    // Mandate: If playing OR hidden, throttle processing to avoid CPU spikes that cause audio crackling.
+    const isHidden = document.visibilityState === 'hidden';
+    const shouldThrottle = isPlaying || isHidden;
     const now = Math.floor(Date.now() / 1000);
 
     // 1. Periodically clean up expired statuses from the UI state
@@ -754,11 +757,21 @@ export default function App() {
     const hasFollows = Object.keys(pendingGlobalFollowsRef.current).length > 0;
     const hasProfiles = Object.keys(pendingProfilesRef.current).length > 0;
     
-    if (pendingTracksRef.current.length === 0 && 
-        pendingPlaylistsRef.current.length === 0 && 
-        pendingStatusesRef.current.length === 0 &&
-        !hasFollows &&
-        !hasProfiles) return;
+    // Total pending count for throttling logic
+    const pendingCount = 
+      pendingTracksRef.current.length +
+      pendingPlaylistsRef.current.length +
+      pendingStatusesRef.current.length +
+      Object.keys(pendingProfilesRef.current).length +
+      Object.keys(pendingGlobalFollowsRef.current).length;
+
+    if (pendingCount === 0) return;
+
+    // If we should throttle, only process if the buffer is getting dangerously large (> 2000 items)
+    if (shouldThrottle && pendingCount < 2000 && !isHidden) {
+      // Small yield delay if playing to keep UI responsive
+      return; 
+    }
 
     const activePubkey = nostrClient.getActivePubkey || undefined;
     const settings = nostrClient.getSettings();
@@ -974,9 +987,13 @@ export default function App() {
         analyzerNodeRef.current = analyzer;
       }
       
-      // Browsers often suspend audio contexts until a user gesture, even if created inside an event handler
+      // OPTIMIZATION: Only resume AudioContext if the tab is visible OR the visualizer is open.
+      // This creates a "Clean Audio Path" for background playback on mobile/desktop.
       if (audioContextRef.current.state === 'suspended') {
-        audioContextRef.current.resume();
+        const shouldRunVisualizer = document.visibilityState === 'visible' || showVisualizer;
+        if (shouldRunVisualizer) {
+          audioContextRef.current.resume();
+        }
       }
     };
     const onPause = () => setIsPlaying(false);
@@ -1009,7 +1026,37 @@ export default function App() {
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('ended', onEnded);
     };
-  }, [queue, currentIndex, repeatMode, shuffleMode, currentTrack]); // Re-bind when playback state changes
+  }, [queue, currentIndex, repeatMode, shuffleMode, currentTrack, showVisualizer]); 
+
+  // Sync MediaSession playback state
+  useEffect(() => {
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+    }
+  }, [isPlaying]);
+
+  // Cross-Platform Visibility Management
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      const isHidden = document.visibilityState === 'hidden';
+      const ctx = audioContextRef.current;
+      
+      if (ctx) {
+        if (isHidden && !showVisualizer) {
+          // Suspend visualizer engine in background to preserve CPU for audio thread
+          ctx.suspend();
+          console.log('[Stability] Suspended AudioContext (tab hidden)');
+        } else if (!isHidden && isPlaying) {
+          // Restore visualizer when tab returns to focus
+          ctx.resume();
+          console.log('[Stability] Resumed AudioContext (tab visible)');
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [isPlaying, showVisualizer]);
 
   // Broadcast NIP-38 User Status (Kind 30315) based on playback state
   // Debounced to prevent transient pause events during track switches from
@@ -1303,6 +1350,53 @@ export default function App() {
       loadAndPlayIndex(prevIndex);
     }
   }, [queue, currentIndex, repeatMode, loadAndPlayIndex]);
+
+  // Media Session API Implementation
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentTrack) return;
+
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album || 'Gruuv',
+        artwork: [
+          { src: currentTrack.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300', sizes: '300x300', type: 'image/jpeg' },
+          { src: currentTrack.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500', sizes: '500x500', type: 'image/jpeg' }
+        ]
+      });
+
+      // Register OS-level playback handlers
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (audioRef.current) audioRef.current.play();
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (audioRef.current) audioRef.current.pause();
+      });
+      navigator.mediaSession.setActionHandler('previoustrack', skipPrevious);
+      navigator.mediaSession.setActionHandler('nexttrack', skipNext);
+      
+      // Optional seeking
+      navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+        if (audioRef.current) audioRef.current.currentTime = Math.max(audioRef.current.currentTime - (details.seekOffset || 10), 0);
+      });
+      navigator.mediaSession.setActionHandler('seekforward', (details) => {
+        if (audioRef.current) audioRef.current.currentTime = Math.min(audioRef.current.currentTime + (details.seekOffset || 10), audioRef.current.duration);
+      });
+
+    } catch (e) {
+      console.warn('[MediaSession] Failed to set metadata or handlers:', e);
+    }
+
+    return () => {
+      // Clear handlers on cleanup
+      if ('mediaSession' in navigator) {
+        ['play', 'pause', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward'].forEach(h => {
+          try { navigator.mediaSession.setActionHandler(h as any, null); } catch (_) {}
+        });
+      }
+    };
+  }, [currentTrack, skipNext, skipPrevious]);
 
   const handleVolumeChange = useCallback((volValue: number) => {
     setVolume(volValue);
@@ -2288,6 +2382,19 @@ export default function App() {
       missing.forEach(pk => requestedProfilesRef.current.add(pk));
       nostrClient.fetchUserMetadata(missing);
     }
+  }, [activeUsersPubkeys, profiles]);
+
+  // Periodic reset of requestedProfilesRef to allow retrying missing profiles
+  useEffect(() => {
+    const interval = setInterval(() => {
+      // Only clear if there are still missing profiles to avoid unnecessary network noise
+      const hasMissing = activeUsersPubkeys.some(pk => !profiles[pk]);
+      if (hasMissing) {
+        console.log('Resetting requested profiles cache to allow retry of missing metadata.');
+        requestedProfilesRef.current.clear();
+      }
+    }, 5 * 60 * 1000); // 5 minutes
+    return () => clearInterval(interval);
   }, [activeUsersPubkeys, profiles]);
 
   // Refresh statuses for active users: throttled to at most once every 30 seconds to prevent relay flooding

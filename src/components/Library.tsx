@@ -145,6 +145,13 @@ const LibraryView = memo(function LibraryView({
   const [selectedAlbum, setSelectedAlbum] = useState<string | null>(initialAlbum);
   const [selectedYear, setSelectedYear] = useState<string | null>(initialYear);
 
+  // Reset to profile tab when library becomes active (if not opening a specific item)
+  useEffect(() => {
+    if (isActive && initialAlbum === null && initialArtist === null && initialYear === null) {
+      setActiveTab('profile');
+    }
+  }, [isActive, initialAlbum, initialArtist, initialYear]);
+
   useEffect(() => {
     setSelectedAlbum(initialAlbum);
     setSelectedArtist(initialArtist);
@@ -218,7 +225,7 @@ const LibraryView = memo(function LibraryView({
     return targetPubkeys.length > 0
       ? tracks.filter(t => !t.deleted && (targetSet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.some(pk => targetSet.has(pk)))))
       : [];
-  }, [tracks, activeUserPubkey, userProfile?.pubkey, libraryMode, communityPubkeys]);
+  }, [tracks, activeUserPubkey, userProfile?.pubkey, libraryMode, communityPubkeys, isActive]);
 
   const libraryStats = useMemo(() => {
     const pubkey = activeUserPubkey || userProfile?.pubkey;
@@ -408,7 +415,7 @@ const LibraryView = memo(function LibraryView({
     }
 
     return result;
-  }, [searchFilteredTracks, searchFilteredAlbums, selectedArtist, selectedAlbum, selectedYear, sortBy, selectedVersion, currentAlbumGroup, activeTab, activeUserPubkey, userPubkey]);
+  }, [searchFilteredTracks, searchFilteredAlbums, selectedArtist, selectedAlbum, selectedYear, sortBy, selectedVersion, currentAlbumGroup, activeTab, activeUserPubkey, userPubkey, isActive]);
 
   const albumVersions = useMemo(() => {
     return currentAlbumGroup?.versions || [];

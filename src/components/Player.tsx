@@ -97,6 +97,18 @@ const Player = memo(function PlayerComponent({
   const prevQueueLength = useRef(queueLength);
   const metadataCacheRef = useRef<Record<string, { bitrate: string | null, format: string | null }>>({});
 
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setShowOptionsMenu(false);
+      }
+    };
+    if (showOptionsMenu) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showOptionsMenu]);
+
   // Sync with audio element directly to avoid App-wide re-renders on every progress tick
   useEffect(() => {
     const audio = audioRef.current;

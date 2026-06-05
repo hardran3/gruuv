@@ -416,6 +416,9 @@ class NostrBlossomManager {
     // 2. Query Discovery Relays (Specialists + ALL Defaults)
     const discoveryRelays = [
       'wss://purplepag.es',
+      'wss://user.kindpag.es',
+      'wss://indexer.coracle.social',
+      'wss://profiles.nostr1.com',
       'wss://relay.nos.social',
       ...DEFAULT_RELAYS
     ];

@@ -221,6 +221,12 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
     // Pick the best version of the first track as the "album's best version" for display
     if (group.bestTracks.length > 0) {
       group.bestVersion = group.bestTracks[0];
+      
+      // Robust Image Selection: Prioritize bestVersion, but fallback to ANY track in the group that has an image
+      const firstValidImage = group.tracks.find(t => t.image)?.image;
+      if (firstValidImage) {
+        group.image = firstValidImage;
+      }
     }
   });
 

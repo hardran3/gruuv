@@ -108,7 +108,6 @@ const AlbumCard = memo(function AlbumCard({
           alt={album.name}
           className={`w-full h-full object-cover transition-transform duration-700 ${isActive ? 'scale-110' : 'group-hover:scale-110'}`}
           referrerPolicy="no-referrer"
-          crossOrigin="anonymous"
         />
         
         {/* Overlay Actions */}
