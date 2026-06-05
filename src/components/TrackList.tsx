@@ -220,7 +220,6 @@ const TrackList = memo(function TrackList({
                   src={group.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300'} 
                   className="w-24 h-24 md:w-32 md:h-32 rounded-xl object-cover shadow-2xl"
                   alt={group.title}
-                  crossOrigin="anonymous"
                 />
                 <div className="flex-1 space-y-1 pb-1">
                   <p className="text-[10px] font-black text-orange-500 uppercase tracking-[0.2em]">Album Collection</p>

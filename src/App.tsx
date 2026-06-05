@@ -629,9 +629,7 @@ export default function App() {
 
     // Instantiate native browser helper
     const audio = new Audio();
-    audio.crossOrigin = 'anonymous';
     audioRef.current = audio;
-
     return () => {
       audio.pause();
       if (blobUrlCacheRef.current) {
@@ -977,23 +975,30 @@ export default function App() {
       setPlaybackSessionId(s => s + 1);
 
       // Initialize Web Audio Context
-      if (!audioContextRef.current) {
-        audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-        const source = audioContextRef.current.createMediaElementSource(audio);
-        const analyzer = audioContextRef.current.createAnalyser();
-        analyzer.fftSize = 256;
-        source.connect(analyzer);
-        analyzer.connect(audioContextRef.current.destination);
-        analyzerNodeRef.current = analyzer;
-      }
-      
-      // OPTIMIZATION: Only resume AudioContext if the tab is visible OR the visualizer is open.
-      // This creates a "Clean Audio Path" for background playback on mobile/desktop.
-      if (audioContextRef.current.state === 'suspended') {
-        const shouldRunVisualizer = document.visibilityState === 'visible' || showVisualizer;
-        if (shouldRunVisualizer) {
-          audioContextRef.current.resume();
+      try {
+        if (!audioContextRef.current) {
+          audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+          const source = audioContextRef.current.createMediaElementSource(audio);
+          const analyzer = audioContextRef.current.createAnalyser();
+          analyzer.fftSize = 256;
+          source.connect(analyzer);
+          analyzer.connect(audioContextRef.current.destination);
+          analyzerNodeRef.current = analyzer;
         }
+        
+        // OPTIMIZATION: Only resume AudioContext if the tab is visible OR the visualizer is open.
+        // This creates a "Clean Audio Path" for background playback on mobile/desktop.
+        if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
+          const shouldRunVisualizer = document.visibilityState === 'visible' || showVisualizer;
+          if (shouldRunVisualizer) {
+            audioContextRef.current.resume();
+          }
+        }
+      } catch (e) {
+        // This happens if the server doesn't support CORS. 
+        // We catch it so the music still plays, even if the visualizer is flat.
+        console.warn('[Playback] Visualizer failed to connect due to CORS restrictions. Audio will still play.');
+        analyzerNodeRef.current = null;
       }
     };
     const onPause = () => setIsPlaying(false);
