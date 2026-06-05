@@ -25,6 +25,7 @@ interface PlaylistDetailsProps {
   onCloneTrack?: (track: Track) => void;
   onCloneAlbum?: (tracks: Track[], albumName: string, albumArtist: string) => void;
   onCloneArtist?: (tracks: Track[], artistName: string) => void;
+  onEditAlbum?: (name: string, artist: string, exactTracks?: Track[]) => void;
   playlists: Playlist[];
   onAddTrackToPlaylist: (trackId: string, playlistId: string) => void;
   onDeletePlaylist?: (playlistId: string) => void;
@@ -37,6 +38,7 @@ interface PlaylistDetailsProps {
   audioSettings?: AudioSettings;
   onPinTrack?: (track: Track) => void;
   onPinPlaylist?: (dTag: string) => void;
+  onViewMetadata?: (track: Track) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
   libraryPresence?: Set<string>;
 }
@@ -58,6 +60,7 @@ const PlaylistDetails = memo(function PlaylistDetails({
   onCloneTrack,
   onCloneAlbum,
   onCloneArtist,
+  onEditAlbum,
   playlists,
   onAddTrackToPlaylist,
   onDeletePlaylist,
@@ -70,6 +73,7 @@ const PlaylistDetails = memo(function PlaylistDetails({
   audioSettings,
   onPinTrack,
   onPinPlaylist,
+  onViewMetadata,
   musicalProfile,
   libraryPresence
 }: PlaylistDetailsProps) {
@@ -278,9 +282,11 @@ const PlaylistDetails = memo(function PlaylistDetails({
             onCloneTrack={onCloneTrack}
             onCloneAlbum={onCloneAlbum}
             onCloneArtist={onCloneArtist}
+            onEditAlbum={onEditAlbum}
             userPubkey={userPubkey}
             audioSettings={audioSettings}
             onPinTrack={onPinTrack}
+            onViewMetadata={onViewMetadata}
             musicalProfile={musicalProfile}
             libraryPresence={libraryPresence}
           />

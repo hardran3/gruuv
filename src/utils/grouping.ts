@@ -227,6 +227,122 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
   return groups.sort((a, b) => (b.year || '').localeCompare(a.year || '') || a.name.localeCompare(b.name));
 }
 
+/**
+ * Finds all other tracks in the global library that share the same SHA256 hash
+ * or match semantically (Title + Artist).
+ */
+export function findTrackMetadataVariants(track: Track, allTracks: Track[]): Track[] {
+  const variants: Track[] = [];
+  const seenIds = new Set<string>();
+
+  const targetSha = track.sha256;
+  const targetTitle = (track.title || '').toLowerCase().trim();
+  const targetArtist = (track.artist || '').toLowerCase().trim();
+
+  allTracks.forEach(t => {
+    if (seenIds.has(t.id)) return;
+    if (t.deleted) return;
+
+    let isMatch = false;
+
+    // 1. Exact hash match
+    if (targetSha && t.sha256 === targetSha) {
+      isMatch = true;
+    } 
+    // 2. Semantic match (Title + Artist) - only if we have enough info
+    else if (targetTitle.length > 1 && targetArtist.length > 1) {
+      const otherTitle = (t.title || '').toLowerCase().trim();
+      const otherArtist = (t.artist || '').toLowerCase().trim();
+      if (otherTitle === targetTitle && otherArtist === targetArtist) {
+        isMatch = true;
+      }
+    }
+
+    if (isMatch) {
+      variants.push(t);
+      seenIds.add(t.id);
+    }
+  });
+
+  // Sort: Original variant (the one passed in) first, then by date
+  return variants.sort((a, b) => {
+    if (a.id === track.id) return -1;
+    if (b.id === track.id) return 1;
+    return b.createdAt - a.createdAt;
+  });
+}
+
+/**
+ * Finds other album metadata versions on the network.
+ * 1. Decomposes the current merged album into per-publisher versions.
+ * 2. Finds other merged albums that match semantically or by hash.
+ */
+export function findAlbumMetadataVariants(album: AlbumGroup, allAlbums: AlbumGroup[]): AlbumGroup[] {
+  const variants: AlbumGroup[] = [];
+  const seenPubkeys = new Set<string>();
+
+  // 1. Internal Decomp: Create virtual albums for every individual publisher in THIS merged group
+  const pubkeyMap = new Map<string, Track[]>();
+  album.tracks.forEach(t => {
+    const list = pubkeyMap.get(t.pubkey) || [];
+    list.push(t);
+    pubkeyMap.set(t.pubkey, list);
+  });
+
+  pubkeyMap.forEach((tracks, pubkey) => {
+    seenPubkeys.add(pubkey);
+    // Create a virtual AlbumGroup for this specific publisher's curation
+    variants.push({
+      id: `${album.id}:${pubkey}`,
+      name: tracks[0]?.album || album.name,
+      artist: tracks[0]?.albumArtist || tracks[0]?.artist || album.artist,
+      tracks: tracks,
+      bestTracks: tracks,
+      count: tracks.length,
+      bestVersion: tracks[0],
+      versions: [],
+      availableFormats: Array.from(new Set(tracks.map(t => normalizeFormat(t.format || '').toUpperCase()))),
+      pubkeys: [pubkey],
+      lastUpdated: Math.max(...tracks.map(t => t.createdAt)),
+      pubkeyLastUpdated: { [pubkey]: Math.max(...tracks.map(t => t.createdAt)) }
+    });
+  });
+
+  // 2. External Search: Find other merged groups that correlate
+  const albumHashes = new Set(album.tracks.map(t => t.sha256).filter(Boolean));
+  const albumName = (album.name || '').toLowerCase().trim();
+  const albumArtist = (album.artist || '').toLowerCase().trim();
+
+  allAlbums.forEach(other => {
+    if (other.id === album.id) return;
+    
+    let isMatch = false;
+
+    // Hash correlation (> 50%)
+    if (albumHashes.size > 0) {
+      const otherHashes = other.tracks.map(t => t.sha256).filter(Boolean);
+      const matchCount = otherHashes.filter(h => albumHashes.has(h)).length;
+      const matchPercentage = matchCount / Math.max(album.tracks.length, other.tracks.length);
+      if (matchPercentage >= 0.5) isMatch = true;
+    }
+
+    // Semantic match (Title + Artist)
+    if (!isMatch && albumName.length > 1 && albumArtist.length > 1) {
+      const otherName = (other.name || '').toLowerCase().trim();
+      const otherArtist = (other.artist || '').toLowerCase().trim();
+      if (otherName === albumName && otherArtist === albumArtist) isMatch = true;
+    }
+
+    if (isMatch) {
+      // For external matches, we add the other group as-is 
+      variants.push(other);
+    }
+  });
+
+  // Sort: Newest first
+  return variants.sort((a, b) => b.lastUpdated - a.lastUpdated);
+}
+
 function parseTrackNum(val: string | undefined): number {
   if (!val) return 0;
   const cleaned = val.toString().split('/')[0].trim();
@@ -466,12 +582,10 @@ export const mergeTrackBatches = (
   if (newTracksBatch.length === 0) return existingTracks;
 
   // Build lookups from scratch for safety - O(N) is fast for up to 50k tracks
-  const sha256Map = new Map<string, number>();
   const idMap = new Map<string, number>();
   const identityMap = new Map<string, number>(); // "36787:pubkey:dTag"
 
   existingTracks.forEach((t, idx) => {
-    if (t.sha256) sha256Map.set(t.sha256, idx);
     idMap.set(t.id, idx);
     if (t.eventKind === 36787 && t.dTag) {
       identityMap.set(`36787:${t.pubkey}:${t.dTag}`, idx);
@@ -484,15 +598,11 @@ export const mergeTrackBatches = (
   newTracksBatch.forEach(incoming => {
     let existingIdx = -1;
 
-    // 1. Match by SHA256
-    if (incoming.sha256 && sha256Map.has(incoming.sha256)) {
-      existingIdx = sha256Map.get(incoming.sha256)!;
-    }
-    // 2. Match by ID
-    else if (idMap.has(incoming.id)) {
+    // 1. Match by ID
+    if (idMap.has(incoming.id)) {
       existingIdx = idMap.get(incoming.id)!;
     }
-    // 3. Match by Identity (NIP-33)
+    // 2. Match by Identity (NIP-33)
     else if (incoming.eventKind === 36787 && incoming.dTag) {
       const key = `36787:${incoming.pubkey}:${incoming.dTag}`;
       if (identityMap.has(key)) {
@@ -522,7 +632,6 @@ export const mergeTrackBatches = (
       trulyNew.push(incoming);
       // Index the trulyNew entry as well so multi-mentions in the SAME batch merge correctly
       const newIdx = resultTracks.length + trulyNew.length - 1;
-      if (incoming.sha256) sha256Map.set(incoming.sha256, newIdx);
       idMap.set(incoming.id, newIdx);
       if (incoming.eventKind === 36787 && incoming.dTag) {
         identityMap.set(`36787:${incoming.pubkey}:${incoming.dTag}`, newIdx);

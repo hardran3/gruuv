@@ -30,12 +30,15 @@ interface SocialFeedProps {
   onOpenArtist?: (artistName: string) => void;
   onPlayAlbum?: (tracks: Track[]) => void;
   onAddToQueue: (tracks: Track | Track[]) => void;
-  onCloneAlbum?: (tracks: Track[], name: string, artist: string) => void;
+  onCloneAlbum?: (tracks: Track[], albumName: string, albumArtist: string) => void;
   onCloneArtist?: (tracks: Track[], artistName: string) => void;
+  onEditAlbum?: (name: string, artist: string, exactTracks?: Track[]) => void;
   onBroadcastAlbum?: (name: string, artist: string) => Promise<void>;
+
   onConvertFlacAlbum?: (album: AlbumGroup) => void;
   onPinAlbum?: (title: string, artist: string) => void;
   onPinPlaylist?: (dTag: string) => void;
+  onViewMetadata?: (track: Track) => void;
   musicalProfile?: any;
   activeUsersPubkeys?: string[];
   followersCount?: Record<string, number>;
@@ -61,9 +64,11 @@ const SocialFeed = memo(function SocialFeed({
   onAddToQueue,
   onCloneAlbum,
   onCloneArtist,
+  onEditAlbum,
   onBroadcastAlbum,
   onConvertFlacAlbum,
   onPinAlbum,
+  onViewMetadata,
   musicalProfile,
   activeUsersPubkeys = [],
   followersCount = {},
@@ -287,14 +292,17 @@ const SocialFeed = memo(function SocialFeed({
                     album={album}
                     onPlay={onPlayAlbum || (() => {})}
                     onQueue={onAddToQueue}
-                    onOpen={onOpenAlbum || (() => {})}
+                    onOpen={onOpenAlbum!}
                     onClone={onCloneAlbum}
                     onCloneArtist={onCloneArtist}
+                    onEdit={onEditAlbum}
                     onBroadcast={onBroadcastAlbum}
+
                     onConvertFlac={onConvertFlacAlbum}
                     userPubkey={userPubkey}
                     onPinAlbum={onPinAlbum}
                     isPinned={musicalProfile?.pinnedAlbums.some((pa: any) => pa.title === album.name && pa.artist === album.artist)}
+                    onViewMetadata={onViewMetadata}
                     libraryPresence={libraryPresence}
                     communityPresence={communityPresence}
                   />

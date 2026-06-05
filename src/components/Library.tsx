@@ -78,6 +78,7 @@ interface LibraryProps {
   onPinAlbum?: (title: string, artist: string) => void;
   onPinArtist?: (artist: string) => void;
   onPinPlaylist?: (dTag: string) => void;
+  onViewMetadata?: (track: Track) => void;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
 }
@@ -133,6 +134,7 @@ const LibraryView = memo(function LibraryView({
   onPinAlbum,
   onPinArtist,
   onPinPlaylist,
+  onViewMetadata,
   libraryPresence,
   communityPresence
 }: LibraryProps) {
@@ -820,12 +822,13 @@ const LibraryView = memo(function LibraryView({
                     playlists={playlists}
                     onAddTrackToPlaylist={onAddTrackToPlaylist}
                     onEditTrack={onEditTrack}
+                    onEditAlbum={onEditAlbum}
+                    onViewMetadata={onViewMetadata}
                     onRemoveFromLibrary={handleRemoveFromLibrary}
                     onBroadcastTrack={onBroadcastTrack}
                     onCloneTrack={onCloneTrack}
                     onCloneAlbum={onCloneAlbum}
                     onCloneArtist={onCloneArtist}
-                    onEditAlbum={onEditAlbum}
                     onBroadcastAlbum={onBroadcastAlbum}
                     userPubkey={userPubkey}
                     showAlbumHeaders={!!selectedArtist || !!selectedAlbum}
@@ -891,9 +894,11 @@ const LibraryView = memo(function LibraryView({
                           isOtherUser={isOtherUser}
                           onPinAlbum={onPinAlbum}
                           isPinned={localMusicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)}
+                          onViewMetadata={onViewMetadata}
                           libraryPresence={libraryPresence}
                           communityPresence={communityPresence}
-                        />
+                          />
+
                       ))}
                     </div>
                   </div>
@@ -1035,9 +1040,11 @@ const LibraryView = memo(function LibraryView({
                           isOtherUser={isOtherUser}
                           onPinAlbum={onPinAlbum}
                           isPinned={true}
+                          onViewMetadata={onViewMetadata}
                           libraryPresence={libraryPresence}
                           communityPresence={communityPresence}
-                        />
+                          />
+
                       ))}
                     </div>
                   </div>
@@ -1068,6 +1075,7 @@ const LibraryView = memo(function LibraryView({
                         isOtherUser={isOtherUser}
                         onAddTrackToPlaylist={onAddTrackToPlaylist}
                         onEditTrack={onEditTrack}
+                        onViewMetadata={onViewMetadata}
                         onRemoveFromLibrary={onRemoveFromLibrary}
                         onCloneTrack={onCloneTrack}
                         onCloneAlbum={onCloneAlbum}
@@ -1213,9 +1221,11 @@ const LibraryView = memo(function LibraryView({
                     isOtherUser={isOtherUser}
                     onPinAlbum={onPinAlbum}
                     isPinned={localMusicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)}
+                    onViewMetadata={onViewMetadata}
                     libraryPresence={libraryPresence}
                     communityPresence={communityPresence}
-                  />
+                    />
+
                 ))}
               </div>
             )}

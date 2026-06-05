@@ -20,13 +20,12 @@ import Visualizer from './components/Visualizer';
 import QueueDrawer from './components/QueueDrawer';
 import TrackList from './components/TrackList';
 import LibraryView from './components/Library';
-import EditTrackModal from './components/EditTrackModal';
-import EditAlbumModal from './components/EditAlbumModal';
+import TrackMetadataModal from './components/TrackMetadataModal';
+import AlbumMetadataModal from './components/AlbumMetadataModal';
 import EditPlaylistModal from './components/EditPlaylistModal';
 import IdentityModal from './components/IdentityModal';
 import OnboardingModal from './components/OnboardingModal';
 import WelcomeModal from './components/WelcomeModal';
-import ViewMetadataModal from './components/ViewMetadataModal';
 import { nostrClient } from './utils/nostr';
 import { saveTrack, savePlaylist, deletePlaylist, getAllTracks, getAllPlaylists, saveProfile, saveProfilesBatch, getAllProfiles, saveTracksBatch, savePlaylistsBatch } from './utils/db';
 import { 
@@ -140,10 +139,9 @@ export default function App() {
   // Centralized grouping logic: offloaded to worker
   const allAlbums = albums;
 
-  const [editingTrack, setEditingTrack] = useState<Track | null>(null);
-  const [editingAlbum, setEditingAlbum] = useState<{ name: string; artist: string; tracks?: Track[] } | null>(null);
+  const [trackMetadataModal, setTrackMetadataModal] = useState<Track | null>(null);
+  const [albumMetadataModal, setAlbumMetadataModal] = useState<AlbumGroup | null>(null);
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
-  const [viewMetadataTrack, setViewMetadataTrack] = useState<Track | null>(null);
 
   const [navAlbum, setNavAlbum] = useState<string | null>(null);
   const [navArtist, setNavArtist] = useState<string | null>(null);
@@ -1324,26 +1322,6 @@ export default function App() {
     setShowLoginModal(false);
   }, []);
 
-  const handleEditTrackSave = useCallback((updatedTrack: Track) => {
-    if (!userProfile) return;
-    setTracks(prev => {
-      return upsertTrack(updatedTrack, prev, userProfile.pubkey);
-    });
-    setEditingTrack(null);
-  }, [userProfile]);
-
-  const handleEditAlbumSave = useCallback((updatedTracks: Track[]) => {
-    if (!userProfile) return;
-    setTracks(prev => {
-      let next = prev;
-      updatedTracks.forEach(t => {
-        next = upsertTrack(t, next, userProfile.pubkey);
-      });
-      return next;
-    });
-    setEditingAlbum(null);
-  }, [userProfile]);
-
   const updateTask = useCallback((taskId: string, updates: Partial<import('./types').ActivityTask>) => {
     setActiveTasks(prev => {
       const existing = prev.find(t => t.id === taskId);
@@ -1657,11 +1635,34 @@ export default function App() {
     setActiveTab('playlist-detail');
   }, []);
 
-  const handleSetEditingAlbum = useCallback((name: string, artist: string, exactTracks?: Track[]) => {
-    setEditingAlbum({ name, artist, tracks: exactTracks });
+  const handleShowTrackInfo = useCallback((track: Track) => {
+    setTrackMetadataModal(track);
   }, []);
 
-  const handleEditTrack = useCallback((t: Track) => setEditingTrack(t), []);
+  const handleShowAlbumInfo = useCallback((name: string, artist: string, exactTracks?: Track[]) => {
+    const album = allAlbums.find(g => g.name === name && g.artist === artist);
+    if (album) {
+      setAlbumMetadataModal(album);
+    } else if (exactTracks && exactTracks.length > 0) {
+      // Fallback: create a temporary AlbumGroup if not in allAlbums yet
+      const tempGroup: AlbumGroup = {
+        id: `temp-${name}-${artist}`,
+        name,
+        artist,
+        tracks: exactTracks,
+        bestTracks: exactTracks,
+        count: exactTracks.length,
+        bestVersion: exactTracks[0],
+        versions: [],
+        availableFormats: [],
+        pubkeys: Array.from(new Set(exactTracks.map(t => t.pubkey))),
+        lastUpdated: Math.max(...exactTracks.map(t => t.createdAt)),
+        pubkeyLastUpdated: {}
+      };
+      setAlbumMetadataModal(tempGroup);
+    }
+  }, [allAlbums]);
+
   const handleShowLogin = useCallback(() => setShowLoginModal(true), []);
   const handleShowOnboarding = useCallback(() => setShowOnboarding(true), []);
   const handleOpenAlbumLocal = useCallback((album: string, artist: string, year: string | null) => {
@@ -2539,6 +2540,7 @@ export default function App() {
                   onCloneTrack={handleCloneTrack}
                   onCloneAlbum={handleCloneAlbum}
                   onCloneArtist={handleCloneArtist}
+                  onEditAlbum={handleShowAlbumInfo}
                   onBroadcastTrack={handleBroadcastTrack}
                   onBroadcastAlbum={handleBroadcastAlbum}
                   userPubkey={userProfile?.pubkey}
@@ -2547,7 +2549,7 @@ export default function App() {
                   onPinAlbum={handlePinAlbum}
                   onPinArtist={handlePinArtist}
                   onPinPlaylist={handlePinPlaylist}
-                  onViewMetadata={setViewMetadataTrack}
+                  onViewMetadata={handleShowTrackInfo}
                   musicalProfile={musicalProfile}
                   libraryPresence={libraryPresence}
                   communityPresence={communityPresence}
@@ -2573,7 +2575,7 @@ export default function App() {
                   onCloneTrack={handleCloneTrack}
                   onCloneAlbum={handleCloneAlbum}
                   onCloneArtist={handleCloneArtist}
-                  onEditAlbum={handleSetEditingAlbum}
+                  onEditAlbum={handleShowAlbumInfo}
                   onBroadcastTrack={handleBroadcastTrack}
                   onBroadcastAlbum={handleBroadcastAlbum}
                   onOpenAlbum={handleNavigateToAlbum}
@@ -2585,7 +2587,7 @@ export default function App() {
                   onPinAlbum={handlePinAlbum}
                   onPinArtist={handlePinArtist}
                   onPinPlaylist={handlePinPlaylist}
-                  onViewMetadata={setViewMetadataTrack}
+                  onViewMetadata={handleShowTrackInfo}
                   musicalProfile={musicalProfile}
                   libraryPresence={libraryPresence}
                   communityPresence={communityPresence}
@@ -2609,11 +2611,12 @@ export default function App() {
                   onAddToQueue={handleAddToQueue}
                   onCloneAlbum={handleCloneAlbum}
                   onCloneArtist={handleCloneArtist}
+                  onEditAlbum={handleShowAlbumInfo}
                   onBroadcastAlbum={handleBroadcastAlbum}
                   onConvertFlacAlbum={handleConvertFlacAlbum}
                   onPinAlbum={handlePinAlbum}
                   onPinPlaylist={handlePinPlaylist}
-                  onViewMetadata={setViewMetadataTrack}
+                  onViewMetadata={handleShowTrackInfo}
                   musicalProfile={musicalProfile}
                   activeUsersPubkeys={activeUsersPubkeys}
                   followersCount={followersCount}
@@ -2653,8 +2656,8 @@ export default function App() {
                   onAddToQueue={handleAddToQueue}
                   onLike={handleLikeTrack}
                   onZapClick={playTrack}
-                  onEditTrack={handleEditTrack}
-                  onEditAlbum={handleSetEditingAlbum}
+                  onEditTrack={handleShowTrackInfo}
+                  onEditAlbum={handleShowAlbumInfo}
                   onBroadcastTrack={handleBroadcastTrack}
                   onBroadcastAlbum={handleBroadcastAlbum}
                   onSelectPlaylist={handleSelectPlaylist}
@@ -2669,6 +2672,7 @@ export default function App() {
                   onCloneArtist={handleCloneArtist}
                   onRemoveFromLibrary={handleRemoveFromLibrary}
                   onOpenAlbum={handleOpenAlbumLocal}
+                  onViewMetadata={handleShowTrackInfo}
                   initialAlbum={navAlbum}
                   initialArtist={navArtist}
                   initialYear={navYear}
@@ -2718,10 +2722,12 @@ export default function App() {
                     audioSettings={connectionSettings.audioSettings}
                     onPinTrack={handlePinTrack}
                     onPinPlaylist={handlePinPlaylist}
-                    onViewMetadata={setViewMetadataTrack}
+                    onViewMetadata={handleShowTrackInfo}
+                    onEditAlbum={handleShowAlbumInfo}
                     musicalProfile={musicalProfile}
                     libraryPresence={libraryPresence}
-                  />
+                    />
+
                 )}
               </div>
 
@@ -2797,11 +2803,13 @@ export default function App() {
         onLike={handleLikeTrack}
         playlists={filteredPlaylists}
         onAddTrackToPlaylist={handleAddTrackToPlaylist}
-        onZapClick={(t) => {}}
+        onZapClick={playTrack}
+        onViewMetadata={handleShowTrackInfo}
         tracks={tracks}
         queueLength={queue.length}
         userPubkey={userProfile?.pubkey}
-      />
+        />
+
 
       {/* Visualizer Overlay */}
       {showVisualizer && (
@@ -2941,6 +2949,7 @@ export default function App() {
           }}
           onSaveQueueAsPlaylist={handleSaveQueueAsPlaylist}
           onClose={() => setShowQueueDrawer(false)}
+          onViewMetadata={handleShowTrackInfo}
           isPlaying={isPlaying}
         />
       )}
@@ -2967,26 +2976,35 @@ export default function App() {
         />
       )}
 
-      {/* Edit Track Modal */}
-      {editingTrack && (
-        <EditTrackModal
-          track={editingTrack}
+      {/* Track Information Hub */}
+      {trackMetadataModal && (
+        <TrackMetadataModal
+          track={trackMetadataModal}
+          isEditable={trackMetadataModal.pubkey === userProfile?.pubkey}
           userProfile={userProfile}
-          onSave={handleEditTrackSave}
-          onClose={() => setEditingTrack(null)}
+          allTracks={tracks}
+          profiles={profiles}
+          onSave={(updated) => {
+            setTracks(prev => upsertTrack(updated, prev, userProfile?.pubkey));
+            setTrackMetadataModal(null);
+          }}
+          onClose={() => setTrackMetadataModal(null)}
         />
       )}
 
-      {/* Edit Album Modal */}
-      {editingAlbum && userProfile && (
-        <EditAlbumModal
-          albumName={editingAlbum.name}
-          albumArtist={editingAlbum.artist}
-          exactTracks={editingAlbum.tracks}
-          allTracks={tracks}
+      {/* Album Information Hub */}
+      {albumMetadataModal && (
+        <AlbumMetadataModal
+          album={albumMetadataModal}
+          isEditable={albumMetadataModal.tracks.some(t => t.pubkey === userProfile?.pubkey)}
           userProfile={userProfile}
-          onSave={handleEditAlbumSave}
-          onClose={() => setEditingAlbum(null)}
+          allAlbums={allAlbums}
+          profiles={profiles}
+          onSave={(updatedTracks) => {
+            setTracks(prev => mergeTrackBatches(updatedTracks, prev, userProfile?.pubkey));
+            setAlbumMetadataModal(null);
+          }}
+          onClose={() => setAlbumMetadataModal(null)}
         />
       )}
 
@@ -3014,14 +3032,6 @@ export default function App() {
       {showWelcomeModal && (
         <WelcomeModal
           onClose={handleCloseWelcomeModal}
-        />
-      )}
-
-      {/* Read-Only Metadata Viewer Modal */}
-      {viewMetadataTrack && (
-        <ViewMetadataModal
-          track={viewMetadataTrack}
-          onClose={() => setViewMetadataTrack(null)}
         />
       )}
     </div>

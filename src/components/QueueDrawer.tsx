@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Play, Pause, Trash2, X, EyeOff, GripVertical, Award, Save } from 'lucide-react';
+import { Play, Pause, Trash2, X, EyeOff, GripVertical, Award, Save, MoreVertical, Tag } from 'lucide-react';
 import { Track } from '../types';
 import { Reorder, useDragControls } from 'motion/react';
+import React, { useState, useRef } from 'react';
 
 interface QueueDrawerProps {
   queue: Track[];
@@ -16,6 +17,7 @@ interface QueueDrawerProps {
   onClearQueue: () => void;
   onSaveQueueAsPlaylist: () => void;
   onClose: () => void;
+  onViewMetadata?: (track: Track) => void;
   isPlaying: boolean;
 }
 
@@ -24,16 +26,20 @@ function QueueItem({
   idx, 
   isActive, 
   onTrackSelectByIndex, 
-  onRemoveFromQueue 
+  onRemoveFromQueue,
+  onViewMetadata
 }: { 
   track: Track; 
   idx: number; 
   isActive: boolean; 
   onTrackSelectByIndex: (idx: number) => void; 
   onRemoveFromQueue: (idx: number) => void;
+  onViewMetadata?: (track: Track) => void;
   key?: string | number;
 }) {
   const dragControls = useDragControls();
+  const [showMenu, setShowMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   return (
     <Reorder.Item
@@ -83,17 +89,49 @@ function QueueItem({
         </div>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
-        <span className="text-[10px] text-zinc-500 font-mono group-hover:hidden">
+      <div className="flex items-center gap-1 shrink-0">
+        <span className="text-[10px] text-zinc-500 font-mono group-hover:hidden mr-1">
           {Math.floor(track.duration / 60)}:{(track.duration % 60) < 10 ? '0' : ''}{Math.floor(track.duration % 60)}
         </span>
         
+        {/* Track Options */}
+        <div className="relative hidden group-hover:flex" ref={menuRef}>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowMenu(!showMenu);
+            }}
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer border-none bg-transparent ${
+              showMenu ? 'text-white bg-white/10' : 'text-zinc-500 hover:text-white hover:bg-white/5'
+            }`}
+            title="Track options"
+          >
+            <MoreVertical className="w-3.5 h-3.5" />
+          </button>
+
+          {showMenu && (
+            <div className="absolute right-0 bottom-full mb-2 w-44 bg-[#1A1A24] border border-white/10 rounded-xl shadow-2xl py-1.5 z-50 text-left animate-in fade-in slide-in-from-bottom-1">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onViewMetadata) onViewMetadata(track);
+                  setShowMenu(false);
+                }}
+                className="w-full px-3 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-none bg-transparent font-medium"
+              >
+                <Tag className="w-3.5 h-3.5 text-zinc-500" />
+                Track Info & Metadata
+              </button>
+            </div>
+          )}
+        </div>
+
         <button
           onClick={(e) => {
             e.stopPropagation();
             onRemoveFromQueue(idx);
           }}
-          className="hidden group-hover:flex text-zinc-500 hover:text-rose-400 hover:bg-[#1a111a] p-1.5 rounded-lg transition-colors cursor-pointer"
+          className="hidden group-hover:flex text-zinc-500 hover:text-rose-400 hover:bg-[#1a111a] p-1.5 rounded-lg transition-colors cursor-pointer border-none bg-transparent"
           title="Remove from queue"
           id={`queue-remove-item-${idx}`}
         >
@@ -104,17 +142,19 @@ function QueueItem({
   );
 }
 
-export default function QueueDrawer({
-  queue,
-  currentIndex,
-  onTrackSelectByIndex,
-  onRemoveFromQueue,
-  onReorderQueue,
-  onClearQueue,
-  onSaveQueueAsPlaylist,
+export default function QueueDrawer({ 
+  queue, 
+  currentIndex, 
+  onTrackSelectByIndex, 
+  onRemoveFromQueue, 
+  onReorderQueue, 
+  onClearQueue, 
+  onSaveQueueAsPlaylist, 
   onClose,
-  isPlaying
+  onViewMetadata,
+  isPlaying 
 }: QueueDrawerProps) {
+
   return (
     <div className="fixed bottom-24 right-4 sm:right-6 w-[calc(100vw-32px)] sm:w-96 bg-[#16161E] border border-white/10 rounded-2xl shadow-2xl flex flex-col max-h-[440px] sm:max-h-[480px] z-50 text-left overflow-hidden select-none">
       {/* Drawer Header */}
@@ -173,6 +213,7 @@ export default function QueueDrawer({
                 isActive={idx === currentIndex}
                 onTrackSelectByIndex={onTrackSelectByIndex}
                 onRemoveFromQueue={onRemoveFromQueue}
+                onViewMetadata={onViewMetadata}
               />
             ))}
           </Reorder.Group>

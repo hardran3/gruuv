@@ -23,7 +23,8 @@ import {
   Zap,
   MoreVertical,
   Activity,
-  Loader
+  Loader,
+  Tag
 } from 'lucide-react';
 import { Track, Playlist } from '../types';
 
@@ -49,6 +50,7 @@ interface PlayerProps {
   playlists: Playlist[];
   onAddTrackToPlaylist: (trackId: string, playlistId: string) => void;
   onZapClick: (track: Track) => void;
+  onViewMetadata?: (track: Track) => void;
   tracks: Track[];
   queueLength: number;
   userPubkey?: string;
@@ -76,11 +78,14 @@ const Player = memo(function PlayerComponent({
   playlists,
   onAddTrackToPlaylist,
   onZapClick,
+  onViewMetadata,
   tracks,
   queueLength,
   userPubkey
 }: PlayerProps) {
   const [showPlaylistMenu, setShowPlaylistMenu] = useState(false);
+  const [showOptionsMenu, setShowOptionsMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [isLiked, setIsLiked] = useState(false);
   const [animateQueue, setAnimateQueue] = useState(false);
   const [detectedBitrate, setDetectedBitrate] = useState<string | null>(null);
@@ -264,19 +269,58 @@ const Player = memo(function PlayerComponent({
         
         <div className="truncate text-left flex-1 min-w-0">
           {currentTrack ? (
-            <>
-              <h3 className="text-xs sm:text-sm font-semibold text-white tracking-wide truncate hover:text-orange-400 transition-colors" title={currentTrack.title}>
-                {currentTrack.title}
-              </h3>
-              <p className="text-[10px] sm:text-xs text-zinc-400 truncate mt-0.5" title={currentTrack.artist}>
-                {currentTrack.artist}
-              </p>
-              <div className="hidden sm:flex items-center gap-1.5 mt-1">
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono border font-semibold tracking-wider bg-orange-500/5 text-orange-400 border-orange-500/10 uppercase">
-                  {(detectedFormat || currentTrack.format || currentTrack.mime?.split('/').pop() || 'MP3')} {currentTrack.bitrate || detectedBitrate || (currentTrack.duration > 0 ? `${Math.round((currentTrack.size * 8) / (currentTrack.duration * 1000))}kbps` : '0kbps')}
-                </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-xs sm:text-sm font-semibold text-white tracking-wide truncate hover:text-orange-400 transition-colors" title={currentTrack.title}>
+                  {currentTrack.title}
+                </h3>
+                <p className="text-[10px] sm:text-xs text-zinc-400 truncate mt-0.5" title={currentTrack.artist}>
+                  {currentTrack.artist}
+                </p>
               </div>
-            </>
+
+              {/* Options Menu Trigger */}
+              <div className="relative shrink-0" ref={menuRef}>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowOptionsMenu(!showOptionsMenu);
+                  }}
+                  className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                    showOptionsMenu ? 'text-white bg-white/10' : 'text-zinc-600 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <MoreVertical className="w-3.5 h-3.5" />
+                </button>
+
+                {showOptionsMenu && (
+                  <div className="absolute bottom-10 left-0 w-48 bg-[#1A1A24] border border-white/10 rounded-xl shadow-2xl py-1.5 z-50 text-left animate-in fade-in slide-in-from-bottom-1">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onViewMetadata) onViewMetadata(currentTrack);
+                        setShowOptionsMenu(false);
+                      }}
+                      className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-none bg-transparent"
+                    >
+                      <Tag className="w-3.5 h-3.5 text-zinc-500" />
+                      Track Info & Metadata
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onZapClick(currentTrack);
+                        setShowOptionsMenu(false);
+                      }}
+                      className="w-full px-3 py-2 text-xs text-orange-400 hover:bg-orange-500/10 flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5 bg-transparent"
+                    >
+                      <Zap className="w-3.5 h-3.5 fill-current" />
+                      Zap Artist
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           ) : (
             <>
               <h3 className="text-xs sm:text-sm font-semibold text-zinc-500 tracking-wide truncate">

@@ -131,16 +131,9 @@ async function performSaveTrack(store: IDBObjectStore, track: Track, currentPubk
       }
     };
 
-    if (track.sha256) {
-      const index = store.index('sha256');
-      const getReq = index.get(track.sha256);
-      getReq.onsuccess = () => handleSave(getReq.result);
-      getReq.onerror = () => reject(getReq.error);
-    } else {
-      const getReq = store.get(track.id);
-      getReq.onsuccess = () => handleSave(getReq.result);
-      getReq.onerror = () => reject(getReq.error);
-    }
+    const getReq = store.get(track.id);
+    getReq.onsuccess = () => handleSave(getReq.result);
+    getReq.onerror = () => reject(getReq.error);
   });
 }
 
