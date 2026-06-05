@@ -27,7 +27,7 @@ import IdentityModal from './components/IdentityModal';
 import OnboardingModal from './components/OnboardingModal';
 import WelcomeModal from './components/WelcomeModal';
 import { nostrClient } from './utils/nostr';
-import { saveTrack, savePlaylist, deletePlaylist, getAllTracks, getAllPlaylists, saveProfile, saveProfilesBatch, getAllProfiles, saveTracksBatch, savePlaylistsBatch } from './utils/db';
+import { saveTrack, savePlaylist, deletePlaylist, getAllTracks, getAllPlaylists, saveProfile, saveProfilesBatch, getAllProfiles, saveTracksBatch, savePlaylistsBatch, CACHE_VERSION, clearMetadataCache } from './utils/db';
 import { 
   groupTracksIntoAlbums, 
   normalizeFormat, 
@@ -165,6 +165,7 @@ export default function App() {
   const [uploadGlobalStatus, setUploadGlobalStatus] = useState<'idle' | 'uploading' | 'success' | 'err'>('idle');
   const [uploadSelectedIndex, setUploadSelectedIndex] = useState<number>(-1);
   const isIdentityInitializedRef = useRef(false);
+  const isAppDataInitializedRef = useRef(false);
 
   // Check for first-time welcome slideshow
   useEffect(() => {
@@ -250,9 +251,15 @@ export default function App() {
   }, [playlists]);
 
   // HTML Audio instances
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement>(new Audio());
   const blobUrlCacheRef = useRef<string | null>(null);
-  const preloadAudioRef = useRef<HTMLAudioElement | null>(null);
+  const preloadAudioRef = useRef<HTMLAudioElement>(new Audio());
+  
+  // Set default CORS for visualizer support
+  useEffect(() => {
+    audioRef.current.crossOrigin = 'anonymous';
+    preloadAudioRef.current.crossOrigin = 'anonymous';
+  }, []);
   const hasPreBufferedRef = useRef<boolean>(false);
   const pendingTracksRef = useRef<Track[]>([]);
   const pendingPlaylistsRef = useRef<Playlist[]>([]);
@@ -446,199 +453,161 @@ export default function App() {
 
   // Initialize and connect to relays
   useEffect(() => {
-    // 0. Load cached data from IndexedDB
-    const loadCache = async () => {
+    if (isAppDataInitializedRef.current) return;
+    isAppDataInitializedRef.current = true;
+
+    const initializeAppData = async () => {
       try {
+        // 1. Version & Cache Management (Automatic Invalidation)
+        const lastCacheVersion = localStorage.getItem('gruuv_cache_version');
+        if (lastCacheVersion !== CACHE_VERSION.toString()) {
+          console.log(`[Cache] Version mismatch (Got ${lastCacheVersion}, Expected ${CACHE_VERSION}). Invalidating metadata index...`);
+          await clearMetadataCache();
+          localStorage.removeItem('gruuv_has_run_before');
+          localStorage.removeItem('gruuv_last_sync_timestamp');
+          localStorage.setItem('gruuv_cache_version', CACHE_VERSION.toString());
+          window.location.reload();
+          return;
+        }
+
+        // 2. Load Local Data from IndexedDB
         const cachedTracks = await getAllTracks();
         const cachedPlaylists = await getAllPlaylists();
         const cachedProfiles = await getAllProfiles();
         
-        // Re-run deduplication on load to ensure DB migration/sync issues are cleaned up in memory
         const activePubkey = nostrClient.getActivePubkey || undefined;
-        
-        // Use batch merging to avoid O(N^2) behavior on startup
-        // Processing in chunks of 500 to yield to the main thread
         let currentTracks: Track[] = [];
         const CHUNK_SIZE = 500;
         for (let i = 0; i < cachedTracks.length; i += CHUNK_SIZE) {
           const chunk = cachedTracks.slice(i, i + CHUNK_SIZE);
           currentTracks = mergeTrackBatches(chunk, currentTracks, activePubkey);
-          // Yield to UI between chunks
           await new Promise(r => setTimeout(r, 0));
         }
 
         if (currentTracks.length > 0) {
           const sorted = currentTracks.sort((a, b) => b.createdAt - a.createdAt);
           setTracks(sorted);
-
-          // Populate maxTs
           let maxTs = 0;
-          sorted.forEach((t) => {
-            if (t.createdAt > maxTs) maxTs = t.createdAt;
-          });
-          
-          // FULFILLMENT: Stay up to date by syncing only new events
+          sorted.forEach((t) => { if (t.createdAt > maxTs) maxTs = t.createdAt; });
           if (maxTs > 0) {
             nostrClient.setLastKnownTimestamp(maxTs);
-            nostrClient.deltaSync(maxTs);
           }
         }
-        if (cachedPlaylists.length > 0) {
-          setPlaylists(cachedPlaylists);
-        }
+        if (cachedPlaylists.length > 0) setPlaylists(cachedPlaylists);
         if (cachedProfiles.length > 0) {
           const profileMap: Record<string, NostrProfile> = {};
-          cachedProfiles.forEach(p => {
-            profileMap[p.pubkey] = p;
-          });
+          cachedProfiles.forEach(p => { profileMap[p.pubkey] = p; });
           setProfiles(prev => ({ ...profileMap, ...prev }));
         }
-        console.log(`Loaded ${currentTracks.length} tracks, ${cachedPlaylists.length} playlists, and ${cachedProfiles.length} profiles from local cache.`);
+
+        // 3. Register Nostr Client Callbacks
+        nostrClient.registerCallbacks(
+          (newTrack) => {
+            pendingTracksRef.current.push(newTrack);
+            nostrClient.setLastKnownTimestamp(newTrack.createdAt);
+            scheduleBatchUpdate();
+          },
+          (newPlaylist) => {
+            pendingPlaylistsRef.current.push(newPlaylist);
+            nostrClient.setLastKnownTimestamp(newPlaylist.createdAt);
+            scheduleBatchUpdate();
+          },
+          (newStatus) => {
+            pendingStatusesRef.current.push(newStatus);
+            scheduleBatchUpdate();
+          }
+        );
+
+        nostrClient.registerSettingsCallback((newSettings) => setConnectionSettings({ ...newSettings }));
+        nostrClient.registerCommunityListCallback((pubkeys) => {
+          setCommunityPubkeys(pubkeys);
+          if (pubkeys.length > 0) nostrClient.fetchUserMetadata(pubkeys);
+        });
+        nostrClient.registerMusicalProfileCallback((profile) => setMusicalProfile(profile));
+        nostrClient.registerGlobalMusicalProfilesCallback((profiles) => setMusicalProfiles(profiles));
+        nostrClient.registerGlobalCommunityListCallback((pubkey, followedPubkeys) => {
+          pendingGlobalFollowsRef.current[pubkey] = followedPubkeys;
+          scheduleBatchUpdate();
+        });
+        nostrClient.registerProfileCallback((update) => {
+          if (update.pubkey) {
+            const existing = pendingProfilesRef.current[update.pubkey];
+            if (!existing || update.createdAt >= existing.createdAt) {
+              pendingProfilesRef.current[update.pubkey] = update as NostrProfile;
+              scheduleBatchUpdate();
+            }
+            const activePk = nostrClient.getActivePubkey;
+            if (activePk && update.pubkey === activePk) {
+              setUserProfile(prev => prev ? { ...prev, ...update } : prev);
+            }
+          }
+        });
+
+        // 4. Establish Relay Connections
+        nostrClient.connect();
+
+        // 5. Check if we need an Exhaustive Light Scan (First Run or After Cache Wipe)
+        const hasRunBefore = localStorage.getItem('gruuv_has_run_before');
+        if (!hasRunBefore) {
+          console.log('Starting exhaustive light scan (First Load path)...');
+          
+          // Wait for connection (max 10s)
+          let attempts = 0;
+          while (attempts < 20 && !nostrClient.getSettings().relays.some(r => r.connected)) {
+            await new Promise(r => setTimeout(r, 500));
+            attempts++;
+          }
+
+          setIsScanning(true);
+          try {
+            await nostrClient.lightScan();
+            localStorage.setItem('gruuv_has_run_before', 'true');
+          } catch (e) {
+            console.error('Initial exhaustive scan failed:', e);
+          } finally {
+            setIsScanning(false);
+          }
+        } else {
+          // If already initialized, just perform a delta sync to catch up on missed events
+          const lastTs = parseInt(localStorage.getItem('gruuv_last_sync_timestamp') || '0');
+          if (lastTs > 0) nostrClient.deltaSync(lastTs);
+        }
+
+        // Final UI synchronization
+        const localTracks = nostrClient.getLocalTracksFeed();
+        if (localTracks.length > 0) setTracks(localTracks);
+
       } catch (e) {
-        console.warn('Failed to load local metadata cache:', e);
+        console.error('App initialization failed:', e);
       }
     };
-    loadCache();
 
-    // Register callbacks to buffer incoming events for batch processing
-    nostrClient.registerCallbacks(
-      (newTrack) => {
-        pendingTracksRef.current.push(newTrack);
-        nostrClient.setLastKnownTimestamp(newTrack.createdAt);
-        scheduleBatchUpdate();
-      },
-      (newPlaylist) => {
-        pendingPlaylistsRef.current.push(newPlaylist);
-        nostrClient.setLastKnownTimestamp(newPlaylist.createdAt);
-        scheduleBatchUpdate();
-      },
-      (newStatus) => {
-        pendingStatusesRef.current.push(newStatus);
-        scheduleBatchUpdate();
+    initializeAppData();
+
+    // Global Audio Error Fallback: If CORS fails, retry without it (sacrificing visualizer for sound)
+    const handleAudioError = (e: any) => {
+      const audio = audioRef.current;
+      if (audio && audio.error?.code === 4 && audio.crossOrigin === 'anonymous') {
+        console.warn('[Playback] CORS error detected. Retrying without visualizer support...');
+        const currentSrc = audio.src;
+        const currentTime = audio.currentTime;
+        audio.crossOrigin = null; // Remove CORS
+        audio.src = currentSrc;
+        audio.load();
+        audio.currentTime = currentTime;
+        audio.play().catch(_ => {});
       }
-    );
+    };
+    audioRef.current.addEventListener('error', handleAudioError);
 
-    nostrClient.registerSettingsCallback((newSettings) => {
-      setConnectionSettings({ ...newSettings });
-    });
-
-    nostrClient.registerCommunityListCallback((pubkeys) => {
-      setCommunityPubkeys(pubkeys);
-      if (pubkeys.length > 0) {
-        nostrClient.fetchUserMetadata(pubkeys);
-      }
-    });
-
-    nostrClient.registerMusicalProfileCallback((profile) => {
-      setMusicalProfile(profile);
-    });
-
-    nostrClient.registerGlobalMusicalProfilesCallback((profiles) => {
-      setMusicalProfiles(profiles);
-    });
-
-    nostrClient.registerGlobalCommunityListCallback((pubkey, followedPubkeys) => {
-      pendingGlobalFollowsRef.current[pubkey] = followedPubkeys;
-      scheduleBatchUpdate();
-    });
-
-    // When a Kind 0 event arrives, merge the real profile data into state
-    nostrClient.registerProfileCallback((update) => {
-      if (update.pubkey) {
-        const existing = pendingProfilesRef.current[update.pubkey];
-        if (!existing || update.createdAt >= existing.createdAt) {
-          pendingProfilesRef.current[update.pubkey] = update as NostrProfile;
-          scheduleBatchUpdate();
-        }
-        
-        // If it's the active user, also update userProfile
-        const activePubkey = nostrClient.getActivePubkey;
-        if (activePubkey && update.pubkey === activePubkey) {
-          setUserProfile(prev => prev ? { ...prev, ...update } : prev);
-        }
-      } else {
-        // Fallback for when pubkey is missing
-        setUserProfile(prev => prev ? { ...prev, ...update } : prev);
-      }
-    });
-
-    // Connect Nostr WS Streams
-    nostrClient.connect();
-
-    // Initial Scan trigger for first run (background)
-    const hasRunBefore = localStorage.getItem('gruuv_has_run_before');
-    if (!hasRunBefore) {
-      const triggerScan = async () => {
-        // Wait briefly (3s) before starting background scan to ensure initial UI loads smoothly
-        await new Promise(r => setTimeout(r, 3000));
-        try {
-          // Run exhaustive light scan in background for first run to populate library
-          console.log('Starting initial background light scan...');
-          await nostrClient.lightScan();
-          localStorage.setItem('gruuv_has_run_before', 'true');
-          console.log('Initial light scan complete.');
-        } catch (e) {
-          console.error('Initial light scan failed:', e);
-        }
-      };
-      triggerScan();
-    }
-
-    // Load initial seeds
-    setTracks(nostrClient.getLocalTracksFeed());
-    setPlaylists(nostrClient.getLocalPlaylistsFeed());
-
-    // Deep-linking check
-    const params = new URLSearchParams(window.location.search);
-    const naddr = params.get('naddr');
-    if (naddr) {
-      try {
-        const decoded = nip19.decode(naddr);
-        if (decoded.type === 'naddr') {
-          const { identifier, pubkey, kind } = decoded.data;
-
-          // Small delay to allow initial fetch/load to populate the state
-          setTimeout(() => {
-            if (kind === 36787) {
-              setTracks(currentTracks => {
-                const linkedTrack = currentTracks.find(t => 
-                  t.dTag === identifier && t.pubkey === pubkey
-                );
-                if (linkedTrack) {
-                  playTrack(linkedTrack);
-                }
-                return currentTracks;
-              });
-            } else if (kind === 34139) {
-              setPlaylists(currentPlaylists => {
-                const linkedPlaylist = currentPlaylists.find(p => 
-                  p.dTag === identifier && p.creator === pubkey
-                );
-                if (linkedPlaylist) {
-                  handleSelectPlaylist(linkedPlaylist);
-                }
-                return currentPlaylists;
-              });
-            }
-          }, 1500);
-        }
-      } catch (err) {
-        console.warn('Failed to decode naddr from URL:', err);
-      }
-    }
-
-    // Instantiate native browser helper
-    const audio = new Audio();
-    audioRef.current = audio;
     return () => {
-      audio.pause();
+      audioRef.current.removeEventListener('error', handleAudioError);
+      audioRef.current.pause();
       if (blobUrlCacheRef.current) {
         URL.revokeObjectURL(blobUrlCacheRef.current);
       }
-      if (preloadAudioRef.current) {
-        preloadAudioRef.current.pause();
-        preloadAudioRef.current.src = '';
-      }
+      preloadAudioRef.current.pause();
+      preloadAudioRef.current.src = '';
       if (audioContextRef.current) {
         audioContextRef.current.close();
       }
@@ -986,13 +955,9 @@ export default function App() {
           analyzerNodeRef.current = analyzer;
         }
         
-        // OPTIMIZATION: Only resume AudioContext if the tab is visible OR the visualizer is open.
-        // This creates a "Clean Audio Path" for background playback on mobile/desktop.
+        // Ensure AudioContext is running so audio can pass through to destination
         if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
-          const shouldRunVisualizer = document.visibilityState === 'visible' || showVisualizer;
-          if (shouldRunVisualizer) {
-            audioContextRef.current.resume();
-          }
+          audioContextRef.current.resume();
         }
       } catch (e) {
         // This happens if the server doesn't support CORS. 
@@ -1046,22 +1011,16 @@ export default function App() {
       const isHidden = document.visibilityState === 'hidden';
       const ctx = audioContextRef.current;
       
-      if (ctx) {
-        if (isHidden && !showVisualizer) {
-          // Suspend visualizer engine in background to preserve CPU for audio thread
-          ctx.suspend();
-          console.log('[Stability] Suspended AudioContext (tab hidden)');
-        } else if (!isHidden && isPlaying) {
-          // Restore visualizer when tab returns to focus
-          ctx.resume();
-          console.log('[Stability] Resumed AudioContext (tab visible)');
-        }
+      if (ctx && !isHidden && isPlaying) {
+        // Ensure visualizer is resumed when tab returns to focus
+        ctx.resume();
+        console.log('[Stability] Resumed AudioContext (tab visible)');
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlaying, showVisualizer]);
+  }, [isPlaying]);
 
   // Broadcast NIP-38 User Status (Kind 30315) based on playback state
   // Debounced to prevent transient pause events during track switches from

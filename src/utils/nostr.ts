@@ -1031,11 +1031,11 @@ class NostrBlossomManager {
 
         fetchNextBatch();
 
-        // Safety timeout for each relay (30s for exhaustive)
+        // Safety timeout for each relay (5 minutes for deep exhaustive scans)
         setTimeout(() => {
           cleanup();
           resolve();
-        }, 30000);
+        }, 300000);
       });
     };
 
