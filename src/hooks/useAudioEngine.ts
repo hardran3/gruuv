@@ -43,7 +43,9 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
   // Initialize audio settings
   useEffect(() => {
     audioRef.current.crossOrigin = 'anonymous';
+    audioRef.current.autoplay = false; // STOPS browser from playing on src change
     preloadAudioRef.current.crossOrigin = 'anonymous';
+    preloadAudioRef.current.autoplay = false;
 
     const handleAudioError = (e: any) => {
       const audio = audioRef.current;
@@ -264,12 +266,19 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     }
   }, [authorityMode]);
 
-  // Live Room Heartbeat (Host)
+  // Live Room: Publish Queue (Playlist) when changed
   useEffect(() => {
     if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey) return;
-
     const roomId = userProfile.pubkey;
-    const pulse = async () => {
+    nostrClient.publishStationPlaylist(queue, `${userProfile.name}'s Station`, roomId);
+  }, [isLive, authorityMode, userProfile?.pubkey, queue, userProfile?.name]);
+
+  // Live Room: Immediate Broadcast & Heartbeat for Playback State
+  useEffect(() => {
+    if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey) return;
+    const roomId = userProfile.pubkey;
+
+    const broadcastState = () => {
       if (audioRef.current) {
         nostrClient.publishPlaybackState(
           currentTrack,
@@ -280,31 +289,13 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       }
     };
 
-    // Initial pulse when going live
-    pulse();
-    nostrClient.publishStationPlaylist(queue, `${userProfile.name}'s Station`, roomId);
+    // Immediate broadcast on state change
+    broadcastState();
 
-    const interval = setInterval(pulse, 30000);
+    // 30-second heartbeat using current state
+    const interval = setInterval(broadcastState, 30000);
     return () => clearInterval(interval);
-  }, [isLive, authorityMode, userProfile?.pubkey]);
-
-  // Immediate broadcast on state change (Host)
-  const triggerLiveBroadcast = useCallback(() => {
-    if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey) return;
-    const roomId = userProfile.pubkey;
-    nostrClient.publishPlaybackState(
-      currentTrack,
-      audioRef.current.currentTime,
-      isPlaying ? 'PLAYING' : 'PAUSED',
-      roomId
-    );
   }, [isLive, authorityMode, userProfile?.pubkey, currentTrack, isPlaying]);
-
-  useEffect(() => {
-    if (isLive && authorityMode === 'local') {
-      triggerLiveBroadcast();
-    }
-  }, [isPlaying, currentTrack?.id]);
 
   useEffect(() => {
     if (!isLive && isLive !== undefined && authorityMode === 'local' && userProfile?.pubkey) {
@@ -315,7 +306,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
 
   // NIP-38 Status Broadcasting
   useEffect(() => {
-    if (!userProfile?.pubkey || !audioRef.current || authorityMode === 'guest') return;
+    if (authorityMode === 'guest' || !userProfile?.pubkey || !audioRef.current) return;
 
     const statusKey = `${isPlaying}-${currentTrack?.id || 'none'}-${playbackSessionId}`;
     const currentDuration = audioRef.current.duration > 0 ? audioRef.current.duration : (currentTrack?.duration || 0);
@@ -370,6 +361,12 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     if (!audio) return;
 
     const onPlay = () => {
+      if (authorityMode === 'guest' && !isPlaying) {
+        // If we are a guest and shouldn't be playing, force pause
+        // (Prevents rogue autoplay resumes)
+        audio.pause();
+        return;
+      }
       setIsPlaying(true);
       setPlaybackSessionId(s => s + 1);
       try {
@@ -391,16 +388,28 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       }
     };
 
-    const onPause = () => setIsPlaying(false);
+    const onPause = () => {
+      if (authorityMode === 'local') setIsPlaying(false);
+    };
+    
     const onLoadedMetadata = () => setAudioDuration(audio.duration || 0);
+    
     const onTimeUpdate = () => {
+      if (authorityMode === 'guest') return; // Guests don't pre-buffer or trigger logic
+
       const dur = audio.duration || 0;
       if (dur > 0 && audio.currentTime > dur * 0.5 && !hasPreBufferedRef.current) {
         hasPreBufferedRef.current = true;
         preBufferNextTrack();
       }
     };
+    
     const onEnded = () => {
+      if (authorityMode === 'guest') {
+        setIsPlaying(false);
+        return; // Guests wait for the DJ to skip or sync
+      }
+
       if (repeatMode === 'one') {
         audio.currentTime = 0;
         audio.play().catch(() => {});
@@ -427,6 +436,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
 
   // MediaSession synchronization
   useEffect(() => {
+    if (authorityMode === 'guest') return; // GUESTS DO NOT USE MEDIASESSION
     if (!('mediaSession' in navigator) || !currentTrack) return;
 
     try {
@@ -540,6 +550,76 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     }
   }, [authorityMode]);
 
+  const syncState = useCallback(async (newQueue: Track[], trackId: string | undefined, position: number, status: 'PLAYING' | 'PAUSED') => {
+    if (authorityMode !== 'guest') return;
+    
+    // 1. Sync Queue if changed (deep compare IDs to avoid unnecessary updates)
+    const currentQueueIds = queue.map(t => t.id).join(',');
+    const newQueueIds = newQueue.map(t => t.id).join(',');
+    
+    if (newQueueIds !== currentQueueIds) {
+      console.log('[Sync] Updating station queue');
+      setQueue(newQueue);
+    }
+
+    // 2. Identify target track
+    const targetTrack = newQueue.find(t => (t.sha256 || t.id) === trackId);
+    
+    if (targetTrack) {
+      const isDifferentTrack = (targetTrack.sha256 || targetTrack.id) !== (currentTrack?.sha256 || currentTrack?.id);
+      
+      if (isDifferentTrack) {
+        const idx = newQueue.findIndex(t => (t.sha256 || t.id) === trackId);
+        console.log(`[Sync] Switching to track: "${targetTrack.title}" (Index ${idx})`);
+        
+        // Update indices immediately
+        setCurrentIndex(idx);
+        setCurrentTrack(targetTrack);
+        
+        // Load the source
+        await loadTrackSource(targetTrack);
+      }
+    } else if (trackId && newQueue.length > 0) {
+      console.warn(`[Sync] Target track ${trackId} not found in station queue.`);
+    }
+
+    // 3. Sync Playhead and Playback Status
+    if (audioRef.current) {
+      const audio = audioRef.current;
+      const drift = Math.abs(audio.currentTime - position);
+      
+      // Force sync if drift > 5s
+      if (drift > 5) {
+        audio.currentTime = position;
+      }
+      
+      if (status === 'PLAYING') {
+        const attemptPlay = () => {
+          audio.play().catch(err => {
+            console.warn('[Sync] Playback failed or blocked by browser:', err);
+          });
+        };
+
+        if (audio.paused) {
+          // If we are still loading, wait for metadata before playing at the specific position
+          if (audio.readyState < 1) {
+            const onMetadata = () => {
+              audio.currentTime = position;
+              attemptPlay();
+            };
+            audio.addEventListener('loadedmetadata', onMetadata, { once: true });
+          } else {
+            attemptPlay();
+          }
+        }
+        setIsPlaying(true);
+      } else if (status === 'PAUSED') {
+        if (!audio.paused) audio.pause();
+        setIsPlaying(false);
+      }
+    }
+  }, [authorityMode, queue, currentTrack, loadTrackSource]);
+
   return {
     currentTrack,
     isPlaying,
@@ -585,6 +665,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     handleToggleShuffle,
     handleToggleQueue,
     handleVolumeChange,
-    syncPosition
+    syncPosition,
+    syncState
   };
 }

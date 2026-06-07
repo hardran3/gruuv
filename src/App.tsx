@@ -103,7 +103,8 @@ export default function App() {
     handleToggleShuffle,
     handleToggleQueue,
     handleVolumeChange,
-    syncPosition
+    syncPosition,
+    syncState
   } = useAudioEngine(userProfile);
 
   // Nostr Store Hook
@@ -1325,41 +1326,72 @@ export default function App() {
   };
 
   // Guest Mode Sync: Follow DJ's playback state
+  const lastSyncTsRef = useRef<number>(0);
+
   useEffect(() => {
     if (authorityMode !== 'guest' || !activeLiveRoom) return;
 
-    const latestRoomState = liveStations[activeLiveRoom.host];
+    // Fix: lookup by ID (roomId) instead of host pubkey
+    const latestRoomState = liveStations[activeLiveRoom.id];
     if (latestRoomState) {
-      if (latestRoomState.currentTrackId !== (currentTrack?.sha256 || currentTrack?.id)) {
-        const targetTrack = latestRoomState.queue.find(t => (t.sha256 || t.id) === latestRoomState.currentTrackId);
-        if (targetTrack) {
-          playTrack(targetTrack);
-        }
+      // DEDUPLICATION: ignore older events, UNLESS our current queue is empty
+      // (This handles the case where we joined but Kind 32401 hasn't arrived/synced yet)
+      const hasNoQueue = !queue || queue.length === 0;
+      if (latestRoomState.lastUpdate <= lastSyncTsRef.current && !hasNoQueue) {
+        return;
       }
-      syncPosition(latestRoomState.position, latestRoomState.status);
+      
+      // CRITICAL: Never sync to an empty queue if kind 32401 is still pending
+      if (!latestRoomState.queue || latestRoomState.queue.length === 0) {
+        return;
+      }
+      
+      lastSyncTsRef.current = latestRoomState.lastUpdate;
+
+      // Calculate corrected position based on time elapsed since the event was created
+      const now = Math.floor(Date.now() / 1000);
+      const elapsed = Math.max(0, now - latestRoomState.lastUpdate);
+      const correctedPosition = latestRoomState.status === 'PLAYING' 
+        ? latestRoomState.position + elapsed 
+        : latestRoomState.position;
+
+      syncState(
+        latestRoomState.queue,
+        latestRoomState.currentTrackId,
+        correctedPosition,
+        latestRoomState.status
+      );
     }
-  }, [liveStations, authorityMode, activeLiveRoom, currentTrack, syncPosition, playTrack]);
+  }, [liveStations, authorityMode, activeLiveRoom, syncState, queue.length]);
 
   const handleJoinRoom = useCallback((room: import('./types').LiveRoom) => {
     setActiveLiveRoom(room);
     setAuthorityMode('guest');
-    if (room.queue.length > 0) {
-      setQueue(room.queue);
-      const targetTrack = room.queue.find(t => (t.sha256 || t.id) === room.currentTrackId);
-      if (targetTrack) {
-        syncPosition(room.position, room.status);
-        if (currentTrack?.sha256 !== targetTrack.sha256) {
-          playTrack(targetTrack);
-        }
-      }
-    }
-  }, [setQueue, setAuthorityMode, syncPosition, currentTrack, playTrack]);
+    
+    // Set initial sync timestamp to the room's current update time
+    lastSyncTsRef.current = room.lastUpdate;
+
+    // Calculate corrected position based on time elapsed since the last heartbeat
+    const now = Math.floor(Date.now() / 1000);
+    const elapsed = Math.max(0, now - room.lastUpdate);
+    const correctedPosition = room.status === 'PLAYING' 
+      ? room.position + elapsed 
+      : room.position;
+
+    // Immediate sync upon joining
+    syncState(
+      room.queue,
+      room.currentTrackId,
+      correctedPosition,
+      room.status
+    );
+  }, [setAuthorityMode, syncState]);
 
   return (
     <div className="flex flex-col h-[100dvh] bg-[#0F0F13] text-zinc-100 overflow-hidden font-sans antialiased">
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar Layout */}
-        <div className="hidden lg:block h-full shrink-0">
+        <div className="hidden lg:block h-full shrink-0 pb-24">
           <Sidebar
             activeTab={activeTab}
             setActiveTab={handleSetActiveTab}
@@ -1720,7 +1752,7 @@ export default function App() {
 
         {/* Right Sidebar - Exclusive Chat for Live Rooms */}
         {activeLiveRoom && (
-          <div className="hidden xl:block h-full shrink-0">
+          <div className="hidden xl:block h-full shrink-0 pb-24">
             <RightSidebar
               room={activeLiveRoom}
               chat={liveChat.filter(m => (m as any).roomId === activeLiveRoom.id)}

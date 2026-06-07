@@ -10,6 +10,7 @@ import {
   X
 } from 'lucide-react';
 import { LiveRoom, LiveChatMessage, NostrProfile } from '../types';
+import { nostrClient } from '../utils/nostr';
 
 interface RightSidebarProps {
   room: LiveRoom;
@@ -37,6 +38,15 @@ const RightSidebar = memo(function RightSidebar({
     }
   }, [chat]);
 
+  useEffect(() => {
+    const missingPubkeys = Array.from(new Set(
+      chat.map(m => m.pubkey).filter(pk => !profiles[pk] && pk !== userProfile?.pubkey)
+    ));
+    if (missingPubkeys.length > 0) {
+      nostrClient.fetchUserMetadata(missingPubkeys);
+    }
+  }, [chat, profiles, userProfile]);
+
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (message.trim()) {
@@ -44,6 +54,9 @@ const RightSidebar = memo(function RightSidebar({
       setMessage('');
     }
   };
+
+  const isLocalHost = room.id === userProfile?.pubkey;
+  const djName = isLocalHost ? (userProfile?.name || 'Me') : (profiles[room.id]?.name || 'Anon DJ');
 
   return (
     <div className="w-80 bg-[#12121A] border-l border-white/5 flex flex-col h-full overflow-hidden shadow-2xl relative z-40">
@@ -58,7 +71,7 @@ const RightSidebar = memo(function RightSidebar({
               {room.title}
             </h4>
             <p className="text-[10px] text-zinc-500 font-bold">
-              DJ: {profiles[room.host]?.name || 'Anon DJ'}
+              DJ: {djName}
             </p>
           </div>
         </div>
@@ -86,15 +99,16 @@ const RightSidebar = memo(function RightSidebar({
           </div>
         ) : (
           chat.map((msg) => {
-            const profile = profiles[msg.pubkey];
             const isMe = msg.pubkey === userProfile?.pubkey;
-            const isHost = msg.pubkey === room.host;
+            const isHost = msg.pubkey === room.id;
+            const profile = profiles[msg.pubkey];
+            const displayName = isMe ? (userProfile?.name || 'Me') : (profile?.name || 'Anon');
 
             return (
               <div key={msg.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
                 <div className="flex items-center gap-1.5 mb-1 px-1">
                   <span className={`text-[9px] font-black uppercase tracking-tighter ${isHost ? 'text-orange-500' : 'text-zinc-500'}`}>
-                    {profile?.name || 'Anon'} {isHost && '• HOST'}
+                    {displayName} {isHost && '• HOST'}
                   </span>
                 </div>
                 <div className={`max-w-[90%] p-3 rounded-2xl text-xs font-medium leading-relaxed ${

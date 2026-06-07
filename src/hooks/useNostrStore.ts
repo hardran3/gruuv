@@ -303,33 +303,42 @@ export function useNostrStore(
         (t) => { pendingTracksRef.current.push(t); nostrClient.setLastKnownTimestamp(t.createdAt); scheduleBatchUpdate(); },
         (pl) => { pendingPlaylistsRef.current.push(pl); nostrClient.setLastKnownTimestamp(pl.createdAt); scheduleBatchUpdate(); },
         (s) => { pendingStatusesRef.current.push(s); scheduleBatchUpdate(); },
-        (pk, queue, title, createdAt) => {
+        (pk, queue, title, createdAt, roomId) => {
+          const id = roomId || pk;
           setLiveStations(prev => {
-            const existing = prev[pk];
-            // Only update if the event is newer
+            const existing = prev[id];
             if (existing && createdAt <= (existing as any).playlistLastUpdate) {
               return prev;
             }
-            const room = existing || { id: pk, host: pk, title, queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
-            return { ...prev, [pk]: { ...room, queue, title, playlistLastUpdate: createdAt } };
+            const room = existing || { id, host: pk, title, queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
+            return { 
+              ...prev, 
+              [id]: { 
+                ...room, 
+                queue, 
+                title, 
+                playlistLastUpdate: createdAt,
+                lastUpdate: Math.max(room.lastUpdate, createdAt)
+              } 
+            };
           });
         },
-        (pk, state, createdAt) => {
+        (pk, state, createdAt, roomId) => {
+          const id = roomId || pk;
           setLiveStations(prev => {
-            const existing = prev[pk];
-            // Only update if the event is newer
+            const existing = prev[id];
             if (existing && createdAt <= (existing as any).stateLastUpdate) {
               return prev;
             }
-            const room = existing || { id: pk, host: pk, title: 'Live Station', queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
+            const room = existing || { id, host: pk, title: 'Live Station', queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
             return { 
               ...prev, 
-              [pk]: { 
+              [id]: { 
                 ...room, 
                 currentTrackId: state.sha256, 
                 position: state.position, 
                 status: state.status, 
-                lastUpdate: state.createdAt || createdAt,
+                lastUpdate: Math.max(room.lastUpdate, state.createdAt || createdAt),
                 stateLastUpdate: createdAt
               } 
             };

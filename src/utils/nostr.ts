@@ -98,8 +98,8 @@ class NostrBlossomManager {
   private onTrackCallback?: (track: Track) => void;
   private onPlaylistCallback?: (playlist: Playlist) => void;
   private onStatusCallback?: (status: UserStatus) => void;
-  private onLivePlaylistCallback?: (pubkey: string, queue: Track[], title: string, createdAt: number) => void;
-  private onLiveStateCallback?: (pubkey: string, state: any, createdAt: number) => void;
+  private onLivePlaylistCallback?: (pubkey: string, queue: Track[], title: string, createdAt: number, roomId: string) => void;
+  private onLiveStateCallback?: (pubkey: string, state: any, createdAt: number, roomId: string) => void;
   private onLiveChatCallback?: (pubkey: string, msg: any) => void;
   private onProfileCallback?: (profile: Partial<NostrProfile>) => void;
   private connectionSettings: ConnectionSettings;
@@ -758,8 +758,8 @@ class NostrBlossomManager {
     onTrack: (track: Track) => void,
     onPlaylist: (playlist: Playlist) => void,
     onStatus?: (status: UserStatus) => void,
-    onLivePlaylist?: (pk: string, queue: Track[], title: string, createdAt: number) => void,
-    onLiveState?: (pk: string, state: any, createdAt: number) => void,
+    onLivePlaylist?: (pk: string, queue: Track[], title: string, createdAt: number, roomId: string) => void,
+    onLiveState?: (pk: string, state: any, createdAt: number, roomId: string) => void,
     onLiveChat?: (pk: string, msg: any) => void
   ) {
     this.onTrackCallback = onTrack;
@@ -843,7 +843,7 @@ class NostrBlossomManager {
         // Subscribe to Music Tracks, Playlists and User Statuses (NIP-38)
         const tracksSub = ['REQ', 'gruuv_tracks', { kinds: [36787, 1063, 34139], '#t': ['gruuv', 'grooveblossom'], limit: 250 }];
         const statusSub = ['REQ', 'gruuv_statuses', { kinds: [30315], '#d': ['music', 'general'], limit: 100 }];
-        const liveDiscoverySub = ['REQ', 'gruuv_live_rooms', { kinds: [32401, 32402], '#t': ['gruuv-live-room'], limit: 100 }];
+        const liveDiscoverySub = ['REQ', 'gruuv_live_rooms', { kinds: [32401, 32402, 22402], '#t': ['gruuv-live-room'], limit: 100 }];
         const communitySub = ['REQ', 'gruuv_global_community', { kinds: [30000], '#d': ['gruuv community'], limit: 500 }];
 
         ws.send(JSON.stringify(tracksSub));
@@ -1312,20 +1312,20 @@ class NostrBlossomManager {
         } else if (kind === 32401) {
           // Live Station Playlist
           try {
-            const dTag = tags.find(t => t[0] === 'd')?.[1];
-            const title = tags.find(t => t[0] === 'title')?.[1] || 'Live Station';
+            const dTag = tags.find((t: any) => t[0] === 'd')?.[1];
+            const title = tags.find((t: any) => t[0] === 'title')?.[1] || 'Live Station';
             if (dTag && this.onLivePlaylistCallback) {
               const queue = JSON.parse(content);
-              this.onLivePlaylistCallback(pubkey, queue, title, created_at);
+              this.onLivePlaylistCallback(pubkey, queue, title, created_at, dTag);
             }
           } catch (_) {}
         } else if (kind === 32402) {
           // Live Playback State
           try {
-            const dTag = tags.find(t => t[0] === 'd')?.[1];
+            const dTag = tags.find((t: any) => t[0] === 'd')?.[1];
             if (dTag && this.onLiveStateCallback) {
               const state = JSON.parse(content);
-              this.onLiveStateCallback(pubkey, state, created_at);
+              this.onLiveStateCallback(pubkey, state, created_at, dTag);
             }
           } catch (_) {}
         } else if (kind === 22402) {
