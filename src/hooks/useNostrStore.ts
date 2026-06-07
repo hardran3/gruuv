@@ -31,6 +31,11 @@ export function useNostrStore(
   const tracksRef = useRef<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [profiles, setProfiles] = useState<Record<string, NostrProfile>>({});
+  
+  const unprocessedPubkeysRef = useRef<Set<string>>(new Set());
+  const profilesRef = useRef(profiles);
+  useEffect(() => { profilesRef.current = profiles; }, [profiles]);
+
   const [isScanning, setIsScanning] = useState(false);
   const [communityPubkeys, setCommunityPubkeys] = useState<string[]>([]);
   const [musicalProfile, setMusicalProfile] = useState<MusicalProfile | null>(null);
@@ -180,6 +185,7 @@ export function useNostrStore(
       setUserStatuses(prev => {
         const updated = { ...prev };
         batch.forEach(status => {
+          unprocessedPubkeysRef.current.add(status.pubkey);
           const existing = updated[status.pubkey];
           if (!existing || status.createdAt >= existing.createdAt) {
             const isExpired = (status.expiration && status.expiration < now) || 
@@ -209,6 +215,10 @@ export function useNostrStore(
     if (pendingTracksRef.current.length > 0) {
       const batch = [...pendingTracksRef.current];
       pendingTracksRef.current = [];
+      batch.forEach(t => {
+        unprocessedPubkeysRef.current.add(t.pubkey);
+        if (t.seenPubkeys) t.seenPubkeys.forEach(pk => unprocessedPubkeysRef.current.add(pk));
+      });
       if (mergeWorkerRef.current) {
         if (isWorkerBusyRef.current) pendingWorkerBatchRef.current.push(...batch);
         else {
@@ -236,6 +246,7 @@ export function useNostrStore(
     if (pendingPlaylistsRef.current.length > 0) {
       const batch = [...pendingPlaylistsRef.current];
       pendingPlaylistsRef.current = [];
+      batch.forEach(p => unprocessedPubkeysRef.current.add(p.creator));
       setPlaylists(prev => mergePlaylistBatches(batch, prev));
       const toCache = mode === 'all' ? batch : (mode === 'library' && activePubkey ? batch.filter(p => p.creator === activePubkey) : []);
       if (toCache.length > 0) savePlaylistsBatch(toCache).catch(() => {});
@@ -304,6 +315,7 @@ export function useNostrStore(
         (pl) => { pendingPlaylistsRef.current.push(pl); nostrClient.setLastKnownTimestamp(pl.createdAt); scheduleBatchUpdate(); },
         (s) => { pendingStatusesRef.current.push(s); scheduleBatchUpdate(); },
         (pk, queue, title, createdAt, roomId) => {
+          unprocessedPubkeysRef.current.add(pk);
           const id = roomId || pk;
           setLiveStations(prev => {
             const existing = prev[id];
@@ -324,6 +336,7 @@ export function useNostrStore(
           });
         },
         (pk, state, createdAt, roomId) => {
+          unprocessedPubkeysRef.current.add(pk);
           const id = roomId || pk;
           setLiveStations(prev => {
             const existing = prev[id];
@@ -345,6 +358,7 @@ export function useNostrStore(
           });
         },
         (pk, msg) => {
+          unprocessedPubkeysRef.current.add(pk);
           setLiveChat(prev => {
             const exists = prev.some(m => m.id === msg.id);
             if (exists) return prev;
@@ -420,6 +434,57 @@ export function useNostrStore(
 
   const [libraryMode, setLibraryMode] = useState<'personal' | 'community'>('personal');
   const requestedProfilesRef = useRef<Set<string>>(new Set());
+
+  // Inject local user profile into global cache immediately
+  useEffect(() => {
+    if (userProfile && userProfile.pubkey) {
+      setProfiles(prev => {
+        const existing = prev[userProfile.pubkey];
+        if (!existing || existing.name !== userProfile.name || existing.picture !== userProfile.picture) {
+          return { ...prev, [userProfile.pubkey]: userProfile };
+        }
+        return prev;
+      });
+    }
+  }, [userProfile]);
+
+  // Global Profile Harvester
+  useEffect(() => {
+    // Perform an initial scan of the DB cache to catch up
+    const initTimer = setTimeout(() => {
+      tracksRef.current.forEach(t => {
+        unprocessedPubkeysRef.current.add(t.pubkey);
+        if (t.seenPubkeys) t.seenPubkeys.forEach(pk => unprocessedPubkeysRef.current.add(pk));
+      });
+    }, 3000);
+
+    const harvestInterval = setInterval(() => {
+      if (unprocessedPubkeysRef.current.size === 0) return;
+      
+      const missingPubkeys: string[] = [];
+      const currentProfiles = profilesRef.current;
+      
+      unprocessedPubkeysRef.current.forEach(pk => {
+        if (!currentProfiles[pk] && !requestedProfilesRef.current.has(pk)) {
+          missingPubkeys.push(pk);
+          requestedProfilesRef.current.add(pk);
+        }
+      });
+      
+      unprocessedPubkeysRef.current.clear();
+
+      if (missingPubkeys.length > 0) {
+        for (let i = 0; i < missingPubkeys.length; i += 100) {
+          nostrClient.fetchUserMetadata(missingPubkeys.slice(i, i + 100));
+        }
+      }
+    }, 10000); // Process queue every 10 seconds
+
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(harvestInterval);
+    };
+  }, []);
 
   return {
     tracks,
