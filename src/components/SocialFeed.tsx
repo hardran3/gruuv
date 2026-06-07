@@ -175,47 +175,62 @@ const SocialFeed = memo(function SocialFeed({
                 <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Join a live DJ session</p>
               </div>
             </div>
-            <div className="flex gap-4 overflow-x-auto pb-4 custom-scrollbar snap-x">
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {activeStations.map((station) => {
                 const profile = profiles[station.host];
+                const currentTrack = station.queue.find(t => (t.sha256 || t.id) === station.currentTrackId);
+                
                 return (
                   <div 
                     key={station.host}
-                    className="min-w-[280px] bg-[#16161E] rounded-3xl border border-white/5 p-5 flex flex-col gap-4 snap-start hover:border-orange-500/30 transition-all shadow-xl group"
+                    className="group relative p-4 bg-[#16161E] hover:bg-[#1C1C26] rounded-2xl border border-white/5 hover:border-orange-500/20 transition-all flex items-center gap-4 select-none cursor-pointer shadow-lg"
+                    onClick={() => onJoinRoom?.(station)}
                   >
-                    <div className="flex items-center gap-3">
-                      <div className="relative">
+                    <div className="relative shrink-0">
+                      <img 
+                        src={currentTrack?.image || profile?.picture || `https://api.dicebear.com/7.x/bottts/svg?seed=${station.host.slice(0, 8)}`}
+                        className="w-12 h-12 rounded-xl object-cover border border-white/5 shadow-md"
+                        alt={station.title}
+                      />
+                      <div className="absolute -bottom-1.5 -right-1.5 flex h-4 w-4">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-4 w-4 bg-orange-500 border-2 border-[#16161E] items-center justify-center">
+                          <Radio className="w-2 h-2 text-white" />
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
                         <img 
                           src={profile?.picture || `https://api.dicebear.com/7.x/bottts/svg?seed=${station.host.slice(0, 8)}`}
-                          className="w-12 h-12 rounded-2xl border border-white/10"
+                          className="w-4 h-4 rounded-full border border-white/10"
+                          alt={profile?.name || 'Anon'}
                         />
-                        <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-orange-500 rounded-full border-2 border-[#16161E] flex items-center justify-center">
-                          <div className="w-1.5 h-1.5 bg-white rounded-full animate-ping" />
+                        <p className="text-[10px] font-black text-zinc-400 truncate group-hover:text-white transition-colors">
+                          {profile?.name || 'Anon'}
+                        </p>
+                        <span className="text-[9px] text-orange-500 font-black ml-auto shrink-0 uppercase tracking-tighter flex items-center gap-1">
+                          <Sparkle className="w-2.5 h-2.5 fill-current" />
+                          LIVE
+                        </span>
+                      </div>
+                      
+                      <div className="flex flex-col">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h4 className="text-sm font-bold text-white truncate leading-tight">
+                            {station.title}
+                          </h4>
                         </div>
-                      </div>
-                      <div className="truncate">
-                        <h4 className="text-sm font-black text-white truncate">{station.title}</h4>
-                        <p className="text-[10px] font-bold text-orange-500 uppercase tracking-tighter">
-                          DJ {profile?.name || 'Anon'}
+                        <p className="text-[11px] text-zinc-500 font-medium truncate mt-0.5">
+                          {station.status === 'PLAYING' ? `Playing: ${currentTrack?.title || 'Station'}` : 'Station On Air'}
                         </p>
                       </div>
                     </div>
-                    <div className="flex-1 min-h-[40px] bg-black/20 rounded-xl p-3 flex items-center gap-3 border border-white/5">
-                      <Volume2 className="w-4 h-4 text-zinc-500 shrink-0" />
-                      <div className="truncate">
-                        <p className="text-[10px] font-black text-zinc-300 truncate">
-                          {station.status === 'PLAYING' ? 'Now Playing' : 'On Air'}
-                        </p>
-                        <p className="text-[9px] font-bold text-zinc-600 truncate italic">
-                          State synced via Nostr
-                        </p>
-                      </div>
-                    </div>
-                    <button 
-                      onClick={() => onJoinRoom?.(station)}
-                      className="w-full py-3 bg-orange-500 hover:bg-orange-400 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-orange-500/10 transition-all active:scale-95"
-                    >
-                      Listen Live
+
+                    <button className="p-2.5 bg-white/5 group-hover:bg-orange-500 text-zinc-500 group-hover:text-white rounded-xl transition-all shadow-inner">
+                      <Play className="w-4 h-4 fill-current" />
                     </button>
                   </div>
                 );
