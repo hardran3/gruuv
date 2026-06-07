@@ -3,10 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useRef, useMemo, useCallback, useDeferredValue } from 'react';
-import { Layers, Volume2, Globe, Heart, Award, Key, RefreshCw, Sparkle, Compass, Radio, Library, UploadCloud, Sliders, Search as SearchIcon } from 'lucide-react';
-import { Track, Playlist, NostrProfile, ConnectionSettings, Comment, Zap, UserStatus, UploadQueueItem, MusicalProfile, AlbumGroup } from './types';
-import * as nip19 from 'nostr-tools/nip19';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { Sparkle, Compass, Radio, Library, UploadCloud, Sliders, Search as SearchIcon, Key, RefreshCw } from 'lucide-react';
+import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, UploadQueueItem, MusicalProfile, AlbumGroup } from './types';
 import Sidebar from './components/Sidebar';
 import Player from './components/Player';
 import Explore from './components/Explore';
@@ -18,7 +17,6 @@ import UploadTrack from './components/UploadTrack';
 import Settings from './components/Settings';
 import Visualizer from './components/Visualizer';
 import QueueDrawer from './components/QueueDrawer';
-import TrackList from './components/TrackList';
 import LibraryView from './components/Library';
 import TrackMetadataModal from './components/TrackMetadataModal';
 import AlbumMetadataModal from './components/AlbumMetadataModal';
@@ -27,43 +25,143 @@ import IdentityModal from './components/IdentityModal';
 import OnboardingModal from './components/OnboardingModal';
 import WelcomeModal from './components/WelcomeModal';
 import { nostrClient } from './utils/nostr';
-import { saveTrack, savePlaylist, deletePlaylist, getAllTracks, getAllPlaylists, saveProfile, saveProfilesBatch, getAllProfiles, saveTracksBatch, savePlaylistsBatch, CACHE_VERSION, clearMetadataCache } from './utils/db';
+import { saveTrack, savePlaylist, getAllTracks } from './utils/db';
 import { 
-  groupTracksIntoAlbums, 
-  normalizeFormat, 
-  mergeTrackBatches, 
-  mergePlaylistBatches 
+  mergeTrackBatches
 } from './utils/grouping';
+import { useAudioEngine } from './hooks/useAudioEngine';
+import { useNostrStore } from './hooks/useNostrStore';
+import { useIdentity } from './hooks/useIdentity';
+import { useNavigation } from './hooks/useNavigation';
 
 const upsertTrack = (newTrack: Track, prevTracks: Track[], currentPubkey: string | undefined) => {
   return mergeTrackBatches([newTrack], prevTracks, currentPubkey);
 };
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<string>('explore');
-  const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
   const [showVisualizer, setShowVisualizer] = useState(false);
-
-  // Connection settings
-  const [connectionSettings, setConnectionSettings] = useState<ConnectionSettings>(nostrClient.getSettings());
-  
-  // Nostr User state
-  const [userProfile, setUserProfile] = useState<NostrProfile | null>(null);
-  const [profiles, setProfiles] = useState<Record<string, NostrProfile>>({});
-  const [viewingPubkey, setViewingPubkey] = useState<string | null>(null);
-  const [showLoginModal, setShowLoginModal] = useState(false);
-  const [showOnboarding, setShowOnboarding] = useState(false);
-  const [showWelcomeModal, setShowWelcomeModal] = useState(false);
-  const [isScanning, setIsScanning] = useState(false);
-  const [communityPubkeys, setCommunityPubkeys] = useState<string[]>([]);
-  const [musicalProfile, setMusicalProfile] = useState<MusicalProfile | null>(null);
-  const [musicalProfiles, setMusicalProfiles] = useState<Record<string, MusicalProfile>>({});
-  const [libraryMode, setLibraryMode] = useState<'personal' | 'community'>('personal');
-  const [activeTasks, setActiveTasks] = useState<import('./types').ActivityTask[]>([]);
   const conversionWorkerRef = useRef<Worker | null>(null);
 
-  const [tracks, setTracksState] = useState<Track[]>([]);
-  const tracksRef = useRef<Track[]>([]);
+  // Identity Hook
+  const {
+    userProfile,
+    connectionSettings,
+    showLoginModal,
+    showOnboarding,
+    showWelcomeModal,
+    setUserProfile,
+    setConnectionSettings,
+    setShowLoginModal,
+    setShowOnboarding,
+    setShowWelcomeModal,
+    handleSaveConnectionSettings
+  } = useIdentity();
+
+  // Audio Engine Hook
+  const {
+    currentTrack,
+    isPlaying,
+    volume,
+    isMuted,
+    audioDuration,
+    repeatMode,
+    shuffleMode,
+    queue,
+    currentIndex,
+    showQueueDrawer,
+    authorityMode,
+    audioRef,
+    analyzerNode,
+    audioContext,
+    
+    setCurrentTrack,
+    setIsPlaying,
+    setVolume,
+    setIsMuted,
+    setRepeatMode,
+    setShuffleMode,
+    setQueue,
+    setCurrentIndex,
+    setShowQueueDrawer,
+    setAuthorityMode,
+    
+    playTrack,
+    playCollection,
+    togglePlayPause,
+    skipNext,
+    skipPrevious,
+    handleSeek,
+    handleAddToQueue,
+    handlePlayNext,
+    handleSelectTrackByIndex,
+    handleRemoveFromQueue,
+    handleReorderQueue,
+    handleToggleMute,
+    handleToggleRepeat,
+    handleToggleShuffle,
+    handleToggleQueue,
+    handleVolumeChange,
+    syncPosition
+  } = useAudioEngine(userProfile);
+
+  // Nostr Store Hook
+  const {
+    tracks,
+    playlists,
+    profiles,
+    isScanning,
+    communityPubkeys,
+    musicalProfile,
+    musicalProfiles,
+    userStatuses,
+    statusHistory,
+    albums,
+    topTracks,
+    activeTasks,
+    globalFollows,
+    followersCount,
+    libraryMode,
+    requestedProfilesRef,
+    setTracks,
+    setPlaylists,
+    setProfiles,
+    setIsScanning,
+    setLibraryMode,
+    setCommunityPubkeys,
+    setActiveTasks,
+    startTask,
+    updateTask,
+    completeTask,
+    failTask
+  } = useNostrStore(userProfile, connectionSettings, isPlaying);
+
+  // Navigation Hook
+  const {
+    activeTab,
+    selectedPlaylist,
+    viewingPubkey,
+    navAlbum,
+    navArtist,
+    navYear,
+    setActiveTab,
+    setSelectedPlaylist,
+    setViewingPubkey,
+    setNavAlbum,
+    setNavArtist,
+    setNavYear,
+    handleSetActiveTab
+  } = useNavigation(playlists);
+
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
+  const [uploadGlobalStatus, setUploadGlobalStatus] = useState<'idle' | 'uploading' | 'success' | 'err'>('idle');
+  const [uploadSelectedIndex, setUploadSelectedIndex] = useState<number>(-1);
+
+  const allAlbums = albums;
+
+  const [trackMetadataModal, setTrackMetadataModal] = useState<Track | null>(null);
+  const [albumMetadataModal, setAlbumMetadataModal] = useState<AlbumGroup | null>(null);
+  const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
 
   // High-speed O(1) lookup sets for library and community presence badges
   const presenceSets = useMemo(() => {
@@ -95,86 +193,6 @@ export default function App() {
   const libraryPresence = presenceSets.library;
   const communityPresence = presenceSets.community;
 
-  const [globalFollows, setGlobalFollows] = useState<Record<string, string[]>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('gruuv_global_follows_cache') || '{}');
-    } catch (_) {
-      return {};
-    }
-  });
-
-  const globalFollowsTimestampsRef = useRef<Record<string, number>>((() => {
-    try {
-      return JSON.parse(localStorage.getItem('gruuv_global_follows_timestamps') || '{}');
-    } catch (_) {
-      return {};
-    }
-  })());
-
-  const followersCount = useMemo(() => {
-    const counts: Record<string, number> = {};
-    Object.entries(globalFollows).forEach(([_, followedList]) => {
-      (followedList as string[]).forEach(followedPubkey => {
-        counts[followedPubkey] = (counts[followedPubkey] || 0) + 1;
-      });
-    });
-    return counts;
-  }, [globalFollows]);
-
-  // Track feeds
-  const [userStatuses, setUserStatuses] = useState<Record<string, UserStatus>>({});
-  const [statusHistory, setStatusHistory] = useState<UserStatus[]>([]);
-  const [albums, setAlbums] = useState<AlbumGroup[]>([]);
-  const [topTracks, setTopTracks] = useState<Track[]>([]);
-  
-  const setTracks = useCallback((newTracks: Track[] | ((prev: Track[]) => Track[])) => {
-    setTracksState(prev => {
-      const next = typeof newTracks === 'function' ? newTracks(prev) : newTracks;
-      tracksRef.current = next;
-      return next;
-    });
-  }, []);
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
-
-  // Centralized grouping logic: offloaded to worker
-  const allAlbums = albums;
-
-  const [trackMetadataModal, setTrackMetadataModal] = useState<Track | null>(null);
-  const [albumMetadataModal, setAlbumMetadataModal] = useState<AlbumGroup | null>(null);
-  const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
-
-  const [navAlbum, setNavAlbum] = useState<string | null>(null);
-  const [navArtist, setNavArtist] = useState<string | null>(null);
-  const [navYear, setNavYear] = useState<string | null>(null);
-
-  // Audio state
-  const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [volume, setVolume] = useState(0.8);
-  const [isMuted, setIsMuted] = useState(false);
-  const [seekCount, setSeekCount] = useState(0);
-  const [playbackSessionId, setPlaybackSessionId] = useState(0);
-  const [audioDuration, setAudioDuration] = useState(0);
-  const [repeatMode, setRepeatMode] = useState<'none' | 'one' | 'all'>('none');
-  const [shuffleMode, setShuffleMode] = useState(false);
-  const [queue, setQueue] = useState<Track[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(-1);
-  const [showQueueDrawer, setShowQueueDrawer] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
-  const [uploadGlobalStatus, setUploadGlobalStatus] = useState<'idle' | 'uploading' | 'success' | 'err'>('idle');
-  const [uploadSelectedIndex, setUploadSelectedIndex] = useState<number>(-1);
-  const isIdentityInitializedRef = useRef(false);
-  const isAppDataInitializedRef = useRef(false);
-
-  // Check for first-time welcome slideshow
-  useEffect(() => {
-    const welcomeSeen = localStorage.getItem('gruuv_welcome_seen');
-    if (!welcomeSeen) {
-      setShowWelcomeModal(true);
-    }
-  }, []);
-
   useEffect(() => {
     conversionWorkerRef.current = new Worker(new URL('./workers/upload.worker.ts', import.meta.url));
     return () => {
@@ -182,198 +200,17 @@ export default function App() {
     };
   }, []);
 
-  // One-time Identity Initialization on Startup
-  useEffect(() => {
-    if (isIdentityInitializedRef.current) return;
-    isIdentityInitializedRef.current = true;
-
-    // Load saved profile or check for extension / generate guest profile
-    let activeProfile = nostrClient.getSavedProfile();
-    if (!activeProfile) {
-      const checkExtensionAndInit = async () => {
-        // If a profile was set while we were waiting (e.g. via Restore modal), don't overwrite it
-        if (tracksRef.current.length > 0 && !activeProfile) {
-          // Re-check saved profile in case it was written during the wait
-          activeProfile = nostrClient.getSavedProfile();
-          if (activeProfile) {
-            setUserProfile(activeProfile);
-            setProfiles(prev => ({ ...prev, [activeProfile!.pubkey]: activeProfile! }));
-            return;
-          }
-        }
-
-        let extFound = false;
-        if ((window as any).nostr) {
-          extFound = true;
-        } else {
-          let attempts = 0;
-          await new Promise<void>((resolve) => {
-            const interval = setInterval(() => {
-              attempts++;
-              if ((window as any).nostr) {
-                extFound = true;
-                clearInterval(interval);
-                resolve();
-              } else if (attempts >= 5) { // 500ms
-                clearInterval(interval);
-                resolve();
-              }
-            }, 100);
-          });
-        }
-
-        if (extFound) {
-          setShowLoginModal(true);
-        } else {
-          console.log('No saved profile and no extension found. Generating guest identity...');
-          activeProfile = nostrClient.generateNewProfile(true);
-          setUserProfile(activeProfile);
-          nostrClient.setActiveProfile(activeProfile);
-          setProfiles(prev => ({
-            ...prev,
-            [activeProfile!.pubkey]: activeProfile!
-          }));
-        }
-      };
-      checkExtensionAndInit();
-    } else {
-      setUserProfile(activeProfile);
-      nostrClient.setActiveProfile(activeProfile);
-      setProfiles(prev => ({
-        ...prev,
-        [activeProfile!.pubkey]: activeProfile!
-      }));
-    }
-  }, []);
-
   const filteredPlaylists = useMemo(() => {
     return playlists.filter(p => !p.deleted);
   }, [playlists]);
 
-  // HTML Audio instances
-  const audioRef = useRef<HTMLAudioElement>(new Audio());
-  const blobUrlCacheRef = useRef<string | null>(null);
-  const preloadAudioRef = useRef<HTMLAudioElement>(new Audio());
-  
-  // Set default CORS for visualizer support
-  useEffect(() => {
-    audioRef.current.crossOrigin = 'anonymous';
-    preloadAudioRef.current.crossOrigin = 'anonymous';
-  }, []);
-  const hasPreBufferedRef = useRef<boolean>(false);
-  const pendingTracksRef = useRef<Track[]>([]);
-  const pendingPlaylistsRef = useRef<Playlist[]>([]);
-  const pendingStatusesRef = useRef<UserStatus[]>([]);
-  const pendingGlobalFollowsRef = useRef<Record<string, string[]>>({});
-  const pendingProfilesRef = useRef<Record<string, NostrProfile>>({});
-  const isSavingTracksRef = useRef<boolean>(false);
-  const requestedProfilesRef = useRef<Set<string>>(new Set());
-  const requestedFollowsRef = useRef<Set<string>>(new Set());
-
-  // Web Audio Context for visualizer
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const analyzerNodeRef = useRef<AnalyserNode | null>(null);
-
-  // Web Worker for track merging
-  const mergeWorkerRef = useRef<Worker | null>(null);
-  const isWorkerBusyRef = useRef<boolean>(false);
-  const pendingWorkerBatchRef = useRef<Track[]>([]);
-  
-  const hasStartedPlaybackRef = useRef<boolean>(false);
-  const lastPublishedStatusRef = useRef<string>('');
-  const lastPublishedDurationRef = useRef<number>(0);
-  const lastPublishedSeekCountRef = useRef<number>(0);
-
-  useEffect(() => {
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isPlaying || isUploading) {
-        e.preventDefault();
-        e.returnValue = '';
-        return '';
-      }
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isPlaying, isUploading]);
-
-  // Navigation & URL Synchronization
-  const isPopStateRef = useRef(false);
-
-  useEffect(() => {
-    // Initial URL Parsing
-    const params = new URLSearchParams(window.location.search);
-    const tab = params.get('tab');
-    const pubkey = params.get('pubkey');
-    const album = params.get('album');
-    const artist = params.get('artist');
-    const year = params.get('year');
-
-    if (tab) {
-      isPopStateRef.current = true;
-      setActiveTab(tab);
-      if (pubkey) setViewingPubkey(pubkey);
-      if (album) setNavAlbum(album);
-      if (artist) setNavArtist(artist);
-      if (year) setNavYear(year);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (isPopStateRef.current) {
-      isPopStateRef.current = false;
-      return;
-    }
-
-    const params = new URLSearchParams();
-    params.set('tab', activeTab);
-    if (viewingPubkey) params.set('pubkey', viewingPubkey);
-    if (selectedPlaylist) params.set('playlist', selectedPlaylist.id);
-    if (navAlbum) params.set('album', navAlbum);
-    if (navArtist) params.set('artist', navArtist);
-    if (navYear) params.set('year', navYear);
-
-    const searchStr = params.toString();
-    if (window.location.search !== `?${searchStr}`) {
-      window.history.pushState({}, '', `?${searchStr}`);
-    }
-  }, [activeTab, viewingPubkey, selectedPlaylist, navAlbum, navArtist, navYear]);
-
   useEffect(() => {
     const handlePopState = () => {
       const params = new URLSearchParams(window.location.search);
-      isPopStateRef.current = true;
-
-      const tab = params.get('tab') || 'explore';
-      setActiveTab(tab);
-      setViewingPubkey(params.get('pubkey'));
-      setNavAlbum(params.get('album'));
-      setNavArtist(params.get('artist'));
-      setNavYear(params.get('year'));
-
-      const plId = params.get('playlist');
-      if (plId) {
-        const pl = playlists.find(p => p.id === plId);
-        if (pl) setSelectedPlaylist(pl);
-      } else {
-        setSelectedPlaylist(null);
-      }
+      // navigation hook already handles popstate
     };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [playlists]);
-
-  // Ensure playlist is selected if we load directly to playlist-detail
-  useEffect(() => {
-    if (playlists.length > 0 && activeTab === 'playlist-detail' && !selectedPlaylist) {
-      const params = new URLSearchParams(window.location.search);
-      const plId = params.get('playlist');
-      if (plId) {
-        const pl = playlists.find(p => p.id === plId);
-        if (pl) setSelectedPlaylist(pl);
-      }
-    }
-  }, [playlists, activeTab, selectedPlaylist]);
+    // removal of redundant popstate handling
+  }, []);
 
   // Real-time stats that match the list perfectly
   const [headerStats, setHeaderStats] = useState({ label: '', numTracks: 0, durationStr: '0m', uniqueArtists: 0, sizeStr: '0 MB' });
@@ -451,749 +288,12 @@ export default function App() {
   // Use headerStats instead of useMemo to avoid blocking the render loop
   const stats = headerStats;
 
-  // Initialize and connect to relays
-  useEffect(() => {
-    if (isAppDataInitializedRef.current) return;
-    isAppDataInitializedRef.current = true;
-
-    const initializeAppData = async () => {
-      try {
-        // 1. Version & Cache Management (Automatic Invalidation)
-        const lastCacheVersion = localStorage.getItem('gruuv_cache_version');
-        if (lastCacheVersion !== CACHE_VERSION.toString()) {
-          console.log(`[Cache] Version mismatch (Got ${lastCacheVersion}, Expected ${CACHE_VERSION}). Invalidating metadata index...`);
-          await clearMetadataCache();
-          localStorage.removeItem('gruuv_has_run_before');
-          localStorage.removeItem('gruuv_last_sync_timestamp');
-          localStorage.setItem('gruuv_cache_version', CACHE_VERSION.toString());
-          window.location.reload();
-          return;
-        }
-
-        // 2. Load Local Data from IndexedDB
-        const cachedTracks = await getAllTracks();
-        const cachedPlaylists = await getAllPlaylists();
-        const cachedProfiles = await getAllProfiles();
-        
-        const activePubkey = nostrClient.getActivePubkey || undefined;
-        let currentTracks: Track[] = [];
-        const CHUNK_SIZE = 500;
-        for (let i = 0; i < cachedTracks.length; i += CHUNK_SIZE) {
-          const chunk = cachedTracks.slice(i, i + CHUNK_SIZE);
-          currentTracks = mergeTrackBatches(chunk, currentTracks, activePubkey);
-          await new Promise(r => setTimeout(r, 0));
-        }
-
-        if (currentTracks.length > 0) {
-          const sorted = currentTracks.sort((a, b) => b.createdAt - a.createdAt);
-          setTracks(sorted);
-          let maxTs = 0;
-          sorted.forEach((t) => { if (t.createdAt > maxTs) maxTs = t.createdAt; });
-          if (maxTs > 0) {
-            nostrClient.setLastKnownTimestamp(maxTs);
-          }
-        }
-        if (cachedPlaylists.length > 0) setPlaylists(cachedPlaylists);
-        if (cachedProfiles.length > 0) {
-          const profileMap: Record<string, NostrProfile> = {};
-          cachedProfiles.forEach(p => { profileMap[p.pubkey] = p; });
-          setProfiles(prev => ({ ...profileMap, ...prev }));
-        }
-
-        // 3. Register Nostr Client Callbacks
-        nostrClient.registerCallbacks(
-          (newTrack) => {
-            pendingTracksRef.current.push(newTrack);
-            nostrClient.setLastKnownTimestamp(newTrack.createdAt);
-            scheduleBatchUpdate();
-          },
-          (newPlaylist) => {
-            pendingPlaylistsRef.current.push(newPlaylist);
-            nostrClient.setLastKnownTimestamp(newPlaylist.createdAt);
-            scheduleBatchUpdate();
-          },
-          (newStatus) => {
-            pendingStatusesRef.current.push(newStatus);
-            scheduleBatchUpdate();
-          }
-        );
-
-        nostrClient.registerSettingsCallback((newSettings) => setConnectionSettings({ ...newSettings }));
-        nostrClient.registerCommunityListCallback((pubkeys) => {
-          setCommunityPubkeys(pubkeys);
-          if (pubkeys.length > 0) nostrClient.fetchUserMetadata(pubkeys);
-        });
-        nostrClient.registerMusicalProfileCallback((profile) => setMusicalProfile(profile));
-        nostrClient.registerGlobalMusicalProfilesCallback((profiles) => setMusicalProfiles(profiles));
-        nostrClient.registerGlobalCommunityListCallback((pubkey, followedPubkeys) => {
-          pendingGlobalFollowsRef.current[pubkey] = followedPubkeys;
-          scheduleBatchUpdate();
-        });
-        nostrClient.registerProfileCallback((update) => {
-          if (update.pubkey) {
-            const existing = pendingProfilesRef.current[update.pubkey];
-            if (!existing || update.createdAt >= existing.createdAt) {
-              pendingProfilesRef.current[update.pubkey] = update as NostrProfile;
-              scheduleBatchUpdate();
-            }
-            const activePk = nostrClient.getActivePubkey;
-            if (activePk && update.pubkey === activePk) {
-              setUserProfile(prev => prev ? { ...prev, ...update } : prev);
-            }
-          }
-        });
-
-        // 4. Establish Relay Connections
-        nostrClient.connect();
-
-        // 5. Check if we need an Exhaustive Light Scan (First Run or After Cache Wipe)
-        const hasRunBefore = localStorage.getItem('gruuv_has_run_before');
-        if (!hasRunBefore) {
-          console.log('Starting exhaustive light scan (First Load path)...');
-          
-          // Wait for connection (max 10s)
-          let attempts = 0;
-          while (attempts < 20 && !nostrClient.getSettings().relays.some(r => r.connected)) {
-            await new Promise(r => setTimeout(r, 500));
-            attempts++;
-          }
-
-          setIsScanning(true);
-          try {
-            await nostrClient.lightScan();
-            localStorage.setItem('gruuv_has_run_before', 'true');
-          } catch (e) {
-            console.error('Initial exhaustive scan failed:', e);
-          } finally {
-            setIsScanning(false);
-          }
-        } else {
-          // If already initialized, just perform a delta sync to catch up on missed events
-          const lastTs = parseInt(localStorage.getItem('gruuv_last_sync_timestamp') || '0');
-          if (lastTs > 0) nostrClient.deltaSync(lastTs);
-        }
-
-        // Final UI synchronization
-        const localTracks = nostrClient.getLocalTracksFeed();
-        if (localTracks.length > 0) setTracks(localTracks);
-
-      } catch (e) {
-        console.error('App initialization failed:', e);
-      }
-    };
-
-    initializeAppData();
-
-    // Global Audio Error Fallback: If CORS fails, retry without it (sacrificing visualizer for sound)
-    const handleAudioError = (e: any) => {
-      const audio = audioRef.current;
-      if (audio && audio.error?.code === 4 && audio.crossOrigin === 'anonymous') {
-        console.warn('[Playback] CORS error detected. Retrying without visualizer support...');
-        const currentSrc = audio.src;
-        const currentTime = audio.currentTime;
-        audio.crossOrigin = null; // Remove CORS
-        audio.src = currentSrc;
-        audio.load();
-        audio.currentTime = currentTime;
-        audio.play().catch(_ => {});
-      }
-    };
-    audioRef.current.addEventListener('error', handleAudioError);
-
-    return () => {
-      audioRef.current.removeEventListener('error', handleAudioError);
-      audioRef.current.pause();
-      if (blobUrlCacheRef.current) {
-        URL.revokeObjectURL(blobUrlCacheRef.current);
-      }
-      preloadAudioRef.current.pause();
-      preloadAudioRef.current.src = '';
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
-      }
-    };
-  }, []);
-
-  const getNextTrackIndex = () => {
-    if (queue.length === 0) return -1;
-    if (shuffleMode) {
-      return Math.floor(Math.random() * queue.length);
-    }
-    let nextIndex = currentIndex + 1;
-    if (nextIndex >= queue.length) {
-      if (repeatMode === 'all') {
-        return 0;
-      }
-      return -1;
-    }
-    return nextIndex;
-  };
-
-  const preBufferNextTrack = async () => {
-    if (queue.length === 0 || currentIndex === -1) return;
-    const nextIndex = getNextTrackIndex();
-    if (nextIndex === -1 || nextIndex === currentIndex) return;
-
-    const nextTrack = queue[nextIndex];
-    if (!nextTrack) return;
-
-    try {
-      const nextUrl = nextTrack.url;
-
-      if (!preloadAudioRef.current) {
-        preloadAudioRef.current = new Audio();
-      }
-
-      if (preloadAudioRef.current.src !== nextUrl) {
-        preloadAudioRef.current.src = nextUrl;
-        preloadAudioRef.current.load();
-        console.log(`[Pre-buffer] Prefetching next track: "${nextTrack.title}"`);
-      }
-    } catch (e) {
-      console.warn('[Pre-buffer] Failed to prebuffer next track:', e);
-    }
-  };
-
-  // Reset pre-buffer flag when track changes
-  useEffect(() => {
-    hasPreBufferedRef.current = false;
-  }, [currentTrack?.id]);
-
-  // Initialize Web Worker for background track merging
-  useEffect(() => {
-    const worker = new Worker(
-      new URL('./workers/merge.worker.ts', import.meta.url),
-      { type: 'module' }
-    );
-    mergeWorkerRef.current = worker;
-
-    worker.onmessage = (event: MessageEvent) => {
-      const { type, mergedTracks, albums: mergedAlbums, topTracks: mergedTopTracks } = event.data;
-      if (type === 'merged') {
-        setTracks(mergedTracks);
-        if (mergedAlbums) setAlbums(mergedAlbums);
-        if (mergedTopTracks) setTopTracks(mergedTopTracks);
-        isWorkerBusyRef.current = false;
-
-        if (pendingWorkerBatchRef.current.length > 0) {
-          const nextBatch = [...pendingWorkerBatchRef.current];
-          pendingWorkerBatchRef.current = [];
-          
-          isWorkerBusyRef.current = true;
-          const activePubkey = nostrClient.getActivePubkey || undefined;
-          const settings = nostrClient.getSettings();
-          worker.postMessage({
-            newTracksBatch: nextBatch,
-            existingTracks: mergedTracks,
-            currentPubkey: activePubkey,
-            audioSettings: settings.audioSettings
-          });
-        }
-      }
-    };
-
-    return () => {
-      worker.terminate();
-    };
-  }, []);
-
-  // Flush incoming buffered batches to states/IndexedDB
-  const flushBatchUpdates = useCallback(() => {
-    // Mandate: If playing OR hidden, throttle processing to avoid CPU spikes that cause audio crackling.
-    const isHidden = document.visibilityState === 'hidden';
-    const shouldThrottle = isPlaying || isHidden;
-    const now = Math.floor(Date.now() / 1000);
-
-    // 1. Periodically clean up expired statuses from the UI state
-    setUserStatuses(prev => {
-      let changed = false;
-      const updated = { ...prev };
-      Object.keys(updated).forEach(pk => {
-        const status = updated[pk];
-        const isExpired = (status.expiration && status.expiration < now) || 
-                          (!status.expiration && (now - status.createdAt) > 1800);
-        
-        if (isExpired) {
-          delete updated[pk];
-          changed = true;
-        }
-      });
-      return changed ? updated : prev;
-    });
-
-    const hasFollows = Object.keys(pendingGlobalFollowsRef.current).length > 0;
-    const hasProfiles = Object.keys(pendingProfilesRef.current).length > 0;
-    
-    // Total pending count for throttling logic
-    const pendingCount = 
-      pendingTracksRef.current.length +
-      pendingPlaylistsRef.current.length +
-      pendingStatusesRef.current.length +
-      Object.keys(pendingProfilesRef.current).length +
-      Object.keys(pendingGlobalFollowsRef.current).length;
-
-    if (pendingCount === 0) return;
-
-    // If we should throttle, only process if the buffer is getting dangerously large (> 2000 items)
-    if (shouldThrottle && pendingCount < 2000 && !isHidden) {
-      // Small yield delay if playing to keep UI responsive
-      return; 
-    }
-
-    const activePubkey = nostrClient.getActivePubkey || undefined;
-    const settings = nostrClient.getSettings();
-    const mode = settings.cacheMode || 'all';
-
-    if (hasFollows) {
-      const batch = { ...pendingGlobalFollowsRef.current };
-      pendingGlobalFollowsRef.current = {};
-      let updatedFollows: Record<string, string[]> | null = null;
-      setGlobalFollows(prev => {
-        const merged = { ...prev };
-        let changed = false;
-        (Object.entries(batch) as [string, string[]][]).forEach(([pubkey, followedPubkeys]) => {
-          const existing = merged[pubkey];
-          if (!existing || existing.length !== followedPubkeys.length || !existing.every((v, i) => v === followedPubkeys[i])) {
-            merged[pubkey] = followedPubkeys;
-            globalFollowsTimestampsRef.current[pubkey] = now;
-            changed = true;
-          }
-        });
-        if (changed) {
-          updatedFollows = merged;
-          return merged;
-        }
-        return prev;
-      });
-
-      if (updatedFollows) {
-        try {
-          localStorage.setItem('gruuv_global_follows_cache', JSON.stringify(updatedFollows));
-          localStorage.setItem('gruuv_global_follows_timestamps', JSON.stringify(globalFollowsTimestampsRef.current));
-        } catch (e) {
-          console.warn('Failed to save global follows cache to localStorage:', e);
-        }
-      }
-    }
-
-    if (hasProfiles) {
-      const batch = { ...pendingProfilesRef.current };
-      pendingProfilesRef.current = {};
-      const profilesToSave: NostrProfile[] = [];
-      setProfiles(prev => {
-        const merged = { ...prev };
-        let changed = false;
-        (Object.entries(batch) as [string, NostrProfile][]).forEach(([pubkey, update]) => {
-          const existing = merged[pubkey] || {};
-          if (!existing.createdAt || update.createdAt >= existing.createdAt) {
-            const updatedProfile = { ...existing, ...update } as NostrProfile;
-            merged[pubkey] = updatedProfile;
-            profilesToSave.push(updatedProfile);
-            changed = true;
-          }
-        });
-        return changed ? merged : prev;
-      });
-
-      if (profilesToSave.length > 0) {
-        saveProfilesBatch(profilesToSave).catch(err => console.error('Failed to save profiles batch:', err));
-      }
-    }
-
-    if (pendingStatusesRef.current.length > 0) {
-      const batch = [...pendingStatusesRef.current];
-      pendingStatusesRef.current = [];
-
-      setUserStatuses(prev => {
-        const updated = { ...prev };
-        batch.forEach(status => {
-          const existing = updated[status.pubkey];
-          if (!existing || status.createdAt >= existing.createdAt) {
-            const isExpired = (status.expiration && status.expiration < now) || 
-                              (!status.expiration && (now - status.createdAt) > 1800);
-            const isCleared = status.content.trim() === '';
-            if (isExpired || isCleared) {
-              delete updated[status.pubkey];
-            } else {
-              updated[status.pubkey] = status;
-            }
-          }
-        });
-        return updated;
-      });
-
-      setStatusHistory(prev => {
-        let updated = [...prev];
-        batch.forEach(status => {
-          const isMusic = status.type === 'music' || status.links?.some(l => l.startsWith('36787:')) || status.content.includes(' - ');
-          const isCleared = status.content.trim() === '';
-          if (isMusic && !isCleared) {
-            const exists = updated.some(s => 
-              s.pubkey === status.pubkey && 
-              s.content === status.content && 
-              Math.abs(s.createdAt - status.createdAt) < 300
-            );
-            if (!exists) updated.unshift(status);
-          }
-        });
-        return updated.slice(0, 100);
-      });
-    }
-
-    if (pendingTracksRef.current.length > 0) {
-      const batch = [...pendingTracksRef.current];
-      pendingTracksRef.current = [];
-      
-      if (mergeWorkerRef.current) {
-        if (isWorkerBusyRef.current) {
-          pendingWorkerBatchRef.current.push(...batch);
-        } else {
-          isWorkerBusyRef.current = true;
-          const settings = nostrClient.getSettings();
-          mergeWorkerRef.current.postMessage({
-            newTracksBatch: batch,
-            existingTracks: tracksRef.current,
-            currentPubkey: activePubkey,
-            audioSettings: settings.audioSettings
-          });
-        }
-      } else {
-        setTracks(prev => {
-          const next = mergeTrackBatches(batch, prev, activePubkey);
-          const settings = nostrClient.getSettings();
-          setAlbums(groupTracksIntoAlbums(next, settings.audioSettings, activePubkey));
-          setTopTracks([...next]
-            .filter(t => !t.deleted)
-            .sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1))
-            .slice(0, 50));
-          return next;
-        });
-      }
-      
-      const toCache = mode === 'all' 
-        ? batch 
-        : (mode === 'library' && activePubkey 
-            ? batch.filter(t => t.pubkey === activePubkey || (t.seenPubkeys && t.seenPubkeys.includes(activePubkey))) 
-            : []);
-      
-      if (toCache.length > 0) {
-        saveTracksBatch(toCache, activePubkey || undefined)
-          .catch(err => console.error('Failed to cache track batch:', err));
-      }
-    }
-
-    if (pendingPlaylistsRef.current.length > 0) {
-      const batch = [...pendingPlaylistsRef.current];
-      pendingPlaylistsRef.current = [];
-
-      setPlaylists(prev => mergePlaylistBatches(batch, prev));
-
-      const toCache = mode === 'all' 
-        ? batch 
-        : (mode === 'library' && activePubkey 
-            ? batch.filter(p => p.creator === activePubkey) 
-            : []);
-
-      if (toCache.length > 0) {
-        savePlaylistsBatch(toCache).catch(err => console.error('Failed to cache playlist batch:', err));
-      }
-    }
-  }, []);
-
-  const batchTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  const scheduleBatchUpdate = useCallback(() => {
-    const pendingCount = 
-      pendingTracksRef.current.length +
-      pendingPlaylistsRef.current.length +
-      pendingStatusesRef.current.length +
-      Object.keys(pendingProfilesRef.current).length +
-      Object.keys(pendingGlobalFollowsRef.current).length;
-
-    if (pendingCount >= 500) {
-      if (batchTimerRef.current) {
-        clearTimeout(batchTimerRef.current);
-        batchTimerRef.current = null;
-      }
-      flushBatchUpdates();
-    } else if (!batchTimerRef.current) {
-      batchTimerRef.current = setTimeout(() => {
-        batchTimerRef.current = null;
-        flushBatchUpdates();
-      }, 500);
-    }
-  }, [flushBatchUpdates]);
-
-  // Periodic/fallback status expiration cleanup & flush
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        flushBatchUpdates();
-      }
-    }, 15000);
-    return () => clearInterval(interval);
-  }, [flushBatchUpdates]);
-
-  // Separate Effect for Audio Listeners to avoid stale closures
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const onPlay = () => {
-      setIsPlaying(true);
-      setPlaybackSessionId(s => s + 1);
-
-      // Initialize Web Audio Context
-      try {
-        if (!audioContextRef.current) {
-          audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-          const source = audioContextRef.current.createMediaElementSource(audio);
-          const analyzer = audioContextRef.current.createAnalyser();
-          analyzer.fftSize = 256;
-          source.connect(analyzer);
-          analyzer.connect(audioContextRef.current.destination);
-          analyzerNodeRef.current = analyzer;
-        }
-        
-        // Ensure AudioContext is running so audio can pass through to destination
-        if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
-          audioContextRef.current.resume();
-        }
-      } catch (e) {
-        // This happens if the server doesn't support CORS. 
-        // We catch it so the music still plays, even if the visualizer is flat.
-        console.warn('[Playback] Visualizer failed to connect due to CORS restrictions. Audio will still play.');
-        analyzerNodeRef.current = null;
-      }
-    };
-    const onPause = () => setIsPlaying(false);
-    const onLoadedMetadata = () => {
-      setAudioDuration(audio.duration || 0);
-    };
-    const onTimeUpdate = () => {
-      // Start pre-buffering next track when current track is past 50% progress
-      const dur = audio.duration || 0;
-      if (dur > 0 && audio.currentTime > dur * 0.5 && !hasPreBufferedRef.current) {
-        hasPreBufferedRef.current = true;
-        preBufferNextTrack();
-      }
-    };
-    const onEnded = () => {
-      setIsPlaying(false);
-      handleTrackEnded();
-    };
-
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('loadedmetadata', onLoadedMetadata);
-    audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('ended', onEnded);
-
-    return () => {
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('ended', onEnded);
-    };
-  }, [queue, currentIndex, repeatMode, shuffleMode, currentTrack, showVisualizer]); 
-
-  // Sync MediaSession playback state
-  useEffect(() => {
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-    }
-  }, [isPlaying]);
-
-  // Cross-Platform Visibility Management
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      const isHidden = document.visibilityState === 'hidden';
-      const ctx = audioContextRef.current;
-      
-      if (ctx && !isHidden && isPlaying) {
-        // Ensure visualizer is resumed when tab returns to focus
-        ctx.resume();
-        console.log('[Stability] Resumed AudioContext (tab visible)');
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlaying]);
-
-  // Broadcast NIP-38 User Status (Kind 30315) based on playback state
-  // Debounced to prevent transient pause events during track switches from
-  // sending a CLEAR that races with and overwrites the subsequent SET.
-  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    if (!userProfile?.pubkey || !audioRef.current) return;
-
-    const statusKey = `${isPlaying}-${currentTrack?.id || 'none'}-${playbackSessionId}`;
-    const currentDuration = audioRef.current.duration > 0 ? audioRef.current.duration : (currentTrack?.duration || 0);
-    const durationSignificantChange = Math.abs(currentDuration - lastPublishedDurationRef.current) > 1;
-    const seekOccurred = seekCount !== lastPublishedSeekCountRef.current;
-
-    if (lastPublishedStatusRef.current === statusKey && !durationSignificantChange && !seekOccurred) return;
-
-    // Cancel any pending broadcast — the state is still settling
-    if (statusTimerRef.current) {
-      clearTimeout(statusTimerRef.current);
-      statusTimerRef.current = null;
-    }
-
-    // Capture values for the closure
-    const capturedIsPlaying = isPlaying;
-    const capturedTrack = currentTrack;
-    const capturedDuration = currentDuration;
-    const capturedSeekCount = seekCount;
-    const capturedAudio = audioRef.current;
-
-    statusTimerRef.current = setTimeout(() => {
-      statusTimerRef.current = null;
-      if (capturedIsPlaying && capturedTrack) {
-        hasStartedPlaybackRef.current = true;
-        lastPublishedStatusRef.current = statusKey;
-        lastPublishedDurationRef.current = capturedDuration;
-        lastPublishedSeekCountRef.current = capturedSeekCount;
-
-        // Calculate expiration: Now + remaining duration of track
-        const now = Math.floor(Date.now() / 1000);
-        const safeDuration = capturedDuration > 0 ? capturedDuration : 240;
-        const remaining = Math.max(0, safeDuration - capturedAudio.currentTime);
-        const expiration = now + Math.round(remaining) + 300;
-        
-        nostrClient.publishUserStatus(capturedTrack, expiration);
-      } else if (hasStartedPlaybackRef.current) {
-        lastPublishedStatusRef.current = statusKey;
-        lastPublishedDurationRef.current = 0;
-        lastPublishedSeekCountRef.current = capturedSeekCount;
-        nostrClient.publishUserStatus(null);
-      }
-    }, 2000); // Increased from 600ms to 2000ms to bridge track changes
-
-    return () => {
-      if (statusTimerRef.current) {
-        clearTimeout(statusTimerRef.current);
-        statusTimerRef.current = null;
-      }
-    };
-  }, [isPlaying, currentTrack?.id, userProfile?.pubkey, seekCount, playbackSessionId, audioDuration]);
-
-  // Check for onboarding requirement
-  useEffect(() => {
-    // ONLY trigger onboarding for locally-managed identities (those with a private key)
-    // Extension users should NEVER see onboarding as they already have a network identity.
-    // Skip automatic onboarding for guests to allow "instant-on" experience.
-    if (userProfile && userProfile.pubkey && userProfile.privkey && !userProfile.isGuest) {
-      const hasCompletedOnboarding = localStorage.getItem(`gruuv_onboarding_done_${userProfile.pubkey}`);
-      if (!hasCompletedOnboarding) {
-        // Simple heuristic for "new" or "default" profile
-        const isDefaultName = ['New Artist', 'Anon Gruuv\'r', 'New Groover'].includes(userProfile.name) || userProfile.name.startsWith('npub1');
-        const isDefaultPicture = !userProfile.picture || userProfile.picture.includes('dicebear.com');
-        
-        if (isDefaultName || isDefaultPicture) {
-          setShowOnboarding(true);
-        }
-      }
-    }
-  }, [userProfile?.pubkey, userProfile?.privkey, userProfile?.isGuest]);
-
   // Sync active user profile with the Nostr Client connection settings
   useEffect(() => {
     if (userProfile && userProfile.pubkey) {
       nostrClient.setActiveProfile(userProfile);
     }
   }, [userProfile]);
-
-  // Update volume and mute states
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.volume = isMuted ? 0 : volume;
-    }
-  }, [volume, isMuted]);
-
-  // Load track and media sources dynamically
-  const loadTrackSource = useCallback(async (track: Track) => {
-    if (!audioRef.current) return;
-
-    // Clean old transient Blobs if cached
-    if (blobUrlCacheRef.current) {
-      URL.revokeObjectURL(blobUrlCacheRef.current);
-      blobUrlCacheRef.current = null;
-    }
-
-    try {
-      audioRef.current.src = track.url;
-    } catch (e) {
-      console.error("Audio block retrieval failed, falling back to static stream URL.", e);
-      audioRef.current.src = track.url;
-    }
-  }, []);
-
-  const playTrack = useCallback(async (track: Track) => {
-    if (!audioRef.current) return;
-
-    let newQueue = [...queue];
-    let newIndex = newQueue.findIndex(t => t.id === track.id);
-
-    if (newIndex === -1) {
-      // If track is not in queue, insert it after current index
-      const insertAt = currentIndex + 1;
-      newQueue.splice(insertAt, 0, track);
-      newIndex = insertAt;
-      setQueue(newQueue);
-    }
-
-    setCurrentIndex(newIndex);
-    setCurrentTrack(track);
-    await loadTrackSource(track);
-    
-    try {
-      await audioRef.current.play();
-      setIsPlaying(true);
-    } catch (err) {
-      console.warn("Autoplay block triggered or format load failure.", err);
-    }
-  }, [queue, currentIndex, loadTrackSource]);
-
-  const handlePlayNext = useCallback((track: Track) => {
-    const newQueue = [...queue];
-    const existingIdx = newQueue.findIndex(t => t.id === track.id);
-    
-    if (existingIdx !== -1) {
-      // Remove if already exists, then re-insert at next pos
-      newQueue.splice(existingIdx, 1);
-    }
-    
-    const insertAt = currentIndex + 1;
-    newQueue.splice(insertAt, 0, track);
-    setQueue(newQueue);
-    
-    // Adjust currentIndex if we removed something before it
-    if (existingIdx !== -1 && existingIdx < currentIndex) {
-      setCurrentIndex(currentIndex - 1);
-    }
-  }, [queue, currentIndex]);
-
-  const handleToggleMute = useCallback(() => setIsMuted(prev => !prev), []);
-  const handleToggleRepeat = useCallback(() => {
-    setRepeatMode(prev => prev === 'none' ? 'all' : prev === 'all' ? 'one' : 'none');
-  }, []);
-  const handleToggleShuffle = useCallback(() => setShuffleMode(prev => !prev), []);
-  const handleToggleQueue = useCallback(() => setShowQueueDrawer(prev => !prev), []);
-
-  const handleAddToQueue = useCallback((tracks: Track | Track[]) => {
-    const toAdd = Array.isArray(tracks) ? tracks : [tracks];
-    setQueue(prev => {
-      // Filter out duplicates that are already in queue if we want to avoid them, 
-      // or just append. Let's append but maybe filter out if they are EXACTLY the same instance?
-      // User said "add to queue", usually implies appending.
-      const newTracks = toAdd.filter(t => !prev.some(et => et.id === t.id));
-      if (newTracks.length === 0) return prev;
-      return [...prev, ...newTracks];
-    });
-  }, []);
 
   const handleSaveQueueAsPlaylist = () => {
     if (!userProfile) {
@@ -1222,197 +322,10 @@ export default function App() {
     });
   };
 
-  const loadAndPlayIndex = useCallback(async (index: number) => {
-    if (!audioRef.current || index < 0 || index >= queue.length) return;
-    
-    const track = queue[index];
-    await loadTrackSource(track);
-    try {
-      await audioRef.current.play();
-      setIsPlaying(true);
-    } catch (_) {}
-  }, [queue, loadTrackSource]);
-
-  const skipNext = useCallback(() => {
-    if (queue.length === 0) return;
-
-    let nextIndex = currentIndex + 1;
-    if (shuffleMode) {
-      nextIndex = Math.floor(Math.random() * queue.length);
-    } else if (nextIndex >= queue.length) {
-      if (repeatMode === 'all') {
-        nextIndex = 0;
-      } else {
-        setIsPlaying(false);
-        return; // arrived at end of playlist with no repeat
-      }
-    }
-
-    const nextTrack = queue[nextIndex];
-    if (nextTrack) {
-      setCurrentIndex(nextIndex);
-      setCurrentTrack(nextTrack);
-      loadAndPlayIndex(nextIndex);
-    }
-  }, [queue, currentIndex, shuffleMode, repeatMode, loadAndPlayIndex]);
-
-  const handleTrackEnded = useCallback(() => {
-    if (repeatMode === 'one') {
-      if (audioRef.current) {
-        audioRef.current.currentTime = 0;
-        audioRef.current.play().catch(() => {});
-        setIsPlaying(true);
-      }
-    } else {
-      skipNext();
-    }
-  }, [repeatMode, skipNext]);
-
-  const handleSeek = useCallback((seconds: number) => {
-    if (audioRef.current) {
-      audioRef.current.currentTime = seconds;
-      setSeekCount(prev => prev + 1);
-    }
-  }, []);
-
-  const togglePlayPause = useCallback(() => {
-    if (!audioRef.current) return;
-    
-    if (!currentTrack && queue.length > 0) {
-      // If no track selected but queue exists, play the first one
-      playTrack(queue[0]);
-      return;
-    }
-
-    if (!currentTrack) return;
-
-    if (isPlaying) {
-      audioRef.current.pause();
-      setIsPlaying(false);
-    } else {
-      audioRef.current.play().catch(() => {});
-      setIsPlaying(true);
-    }
-  }, [isPlaying, currentTrack, queue, playTrack]);
-
-  const skipPrevious = useCallback(() => {
-    if (queue.length === 0 || currentIndex === -1) return;
-
-    let prevIndex = currentIndex - 1;
-    if (prevIndex < 0) {
-      if (repeatMode === 'all') {
-        prevIndex = queue.length - 1;
-      } else {
-        prevIndex = 0; // lock to start of song
-      }
-    }
-
-    const prevTrack = queue[prevIndex];
-    if (prevTrack) {
-      setCurrentIndex(prevIndex);
-      setCurrentTrack(prevTrack);
-      loadAndPlayIndex(prevIndex);
-    }
-  }, [queue, currentIndex, repeatMode, loadAndPlayIndex]);
-
-  // Media Session API Implementation
-  useEffect(() => {
-    if (!('mediaSession' in navigator) || !currentTrack) return;
-
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: currentTrack.title,
-        artist: currentTrack.artist,
-        album: currentTrack.album || 'Gruuv',
-        artwork: [
-          { src: currentTrack.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300', sizes: '300x300', type: 'image/jpeg' },
-          { src: currentTrack.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500', sizes: '500x500', type: 'image/jpeg' }
-        ]
-      });
-
-      // Register OS-level playback handlers
-      navigator.mediaSession.setActionHandler('play', () => {
-        if (audioRef.current) audioRef.current.play();
-      });
-      navigator.mediaSession.setActionHandler('pause', () => {
-        if (audioRef.current) audioRef.current.pause();
-      });
-      navigator.mediaSession.setActionHandler('previoustrack', skipPrevious);
-      navigator.mediaSession.setActionHandler('nexttrack', skipNext);
-      
-      // Optional seeking
-      navigator.mediaSession.setActionHandler('seekbackward', (details) => {
-        if (audioRef.current) audioRef.current.currentTime = Math.max(audioRef.current.currentTime - (details.seekOffset || 10), 0);
-      });
-      navigator.mediaSession.setActionHandler('seekforward', (details) => {
-        if (audioRef.current) audioRef.current.currentTime = Math.min(audioRef.current.currentTime + (details.seekOffset || 10), audioRef.current.duration);
-      });
-
-    } catch (e) {
-      console.warn('[MediaSession] Failed to set metadata or handlers:', e);
-    }
-
-    return () => {
-      // Clear handlers on cleanup
-      if ('mediaSession' in navigator) {
-        ['play', 'pause', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward'].forEach(h => {
-          try { navigator.mediaSession.setActionHandler(h as any, null); } catch (_) {}
-        });
-      }
-    };
-  }, [currentTrack, skipNext, skipPrevious]);
-
-  const handleVolumeChange = useCallback((volValue: number) => {
-    setVolume(volValue);
-    if (volValue > 0) setIsMuted(false);
-  }, []);
-
-  const handleSetActiveTab = useCallback((tab: string) => {
-    setActiveTab(tab);
-    setNavAlbum(null);
-    setNavArtist(null);
-    setNavYear(null);
-    setViewingPubkey(null);
-  }, []);
-
   const handleLoginSuccess = useCallback((profile: NostrProfile) => {
     setUserProfile(profile);
     setShowLoginModal(false);
   }, []);
-
-  const updateTask = useCallback((taskId: string, updates: Partial<import('./types').ActivityTask>) => {
-    setActiveTasks(prev => {
-      const existing = prev.find(t => t.id === taskId);
-      if (!existing) return prev;
-      return prev.map(t => t.id === taskId ? { ...t, ...updates } : t);
-    });
-  }, []);
-
-  const startTask = useCallback((label: string, type: 'import' | 'upload' | 'broadcast' = 'import') => {
-    const taskId = `${type}-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-    setActiveTasks(prev => [...prev, {
-      id: taskId,
-      type,
-      label,
-      progress: 0,
-      status: 'pending'
-    }]);
-    return taskId;
-  }, []);
-
-  const completeTask = useCallback((taskId: string, message?: string) => {
-    updateTask(taskId, { progress: 100, status: 'success', message });
-    setTimeout(() => {
-      setActiveTasks(prev => prev.filter(t => t.id !== taskId));
-    }, 5000);
-  }, [updateTask]);
-
-  const failTask = useCallback((taskId: string, message?: string) => {
-    updateTask(taskId, { status: 'failed', message });
-    setTimeout(() => {
-      setActiveTasks(prev => prev.filter(t => t.id !== taskId));
-    }, 10000);
-  }, [updateTask]);
 
   const handleConvertFlacAlbum = useCallback(async (album: import('./utils/grouping').AlbumGroup) => {
     if (!userProfile) {
@@ -1867,41 +780,13 @@ export default function App() {
 
     if (playlistTracks.length === 0) return;
 
-    setQueue(playlistTracks);
-    setCurrentIndex(0);
-    setCurrentTrack(playlistTracks[0]);
-
-    // Play first track directly using the local array since React state updates asynchronously
-    const playFirst = async () => {
-      await loadTrackSource(playlistTracks[0]);
-      if (audioRef.current) {
-        try {
-          await audioRef.current.play();
-          setIsPlaying(true);
-        } catch (_) {}
-      }
-    };
-    playFirst();
-  }, [tracks, loadTrackSource]);
+    playCollection(playlistTracks, 0);
+  }, [tracks, playCollection]);
 
   const handlePlayAlbum = useCallback((albumTracks: Track[]) => {
     if (albumTracks.length === 0) return;
-
-    setQueue(albumTracks);
-    setCurrentIndex(0);
-    setCurrentTrack(albumTracks[0]);
-
-    const playFirst = async () => {
-      await loadTrackSource(albumTracks[0]);
-      if (audioRef.current) {
-        try {
-          await audioRef.current.play();
-          setIsPlaying(true);
-        } catch (_) {}
-      }
-    };
-    playFirst();
-  }, [loadTrackSource]);
+    playCollection(albumTracks, 0);
+  }, [playCollection]);
 
   // Broadcast creations and list hooks
   const handleUploadSuccess = useCallback((newTrack: Track) => {
@@ -1981,14 +866,6 @@ export default function App() {
       });
     });
   }, [userProfile]);
-
-  const handleSelectTrackByIndex = useCallback((index: number) => {
-    if (index >= 0 && index < queue.length) {
-      setCurrentIndex(index);
-      setCurrentTrack(queue[index]);
-      loadAndPlayIndex(index);
-    }
-  }, [queue, loadAndPlayIndex]);
 
   const handlePinTrack = useCallback((track: Track) => {
     if (!userProfile?.pubkey) {
@@ -2275,11 +1152,6 @@ export default function App() {
     setNavYear(null);
   }, []);
 
-  const handleSaveConnectionSettings = useCallback((s: ConnectionSettings) => {
-    nostrClient.saveSettings(s);
-    setConnectionSettings(s);
-  }, []);
-
   const handleNavigateToAlbum = useCallback((album: string, artist: string, year?: string | null) => {
     setNavAlbum(album);
     setNavArtist(artist);
@@ -2371,38 +1243,6 @@ export default function App() {
       nostrClient.fetchUserStatuses(activeUsersPubkeys);
     }
   }, [activeUsersPubkeys]);
-
-  const handleRemoveFromQueue = useCallback((index: number) => {
-    const updated = [...queue];
-    updated.splice(index, 1);
-    setQueue(updated);
-
-    if (index === currentIndex) {
-      if (updated.length === 0) {
-        setCurrentIndex(-1);
-        setCurrentTrack(null);
-        if (audioRef.current) audioRef.current.pause();
-      } else {
-        const nextIdx = index >= updated.length ? updated.length - 1 : index;
-        setCurrentIndex(nextIdx);
-        setCurrentTrack(updated[nextIdx]);
-        loadAndPlayIndex(nextIdx);
-      }
-    } else if (index < currentIndex) {
-      setCurrentIndex(currentIndex - 1);
-    }
-  }, [queue, currentIndex, loadAndPlayIndex]);
-
-  const handleReorderQueue = useCallback((newQueue: Track[]) => {
-    // If current track is in the new queue, update its index
-    if (currentTrack) {
-      const newIndex = newQueue.findIndex(t => t.id === currentTrack.id);
-      if (newIndex !== -1) {
-        setCurrentIndex(newIndex);
-      }
-    }
-    setQueue(newQueue);
-  }, [currentTrack]);
 
   const handleBroadcastTrack = async (track: Track) => {
     if (!userProfile) {
@@ -2885,8 +1725,8 @@ export default function App() {
       {/* Visualizer Overlay */}
       {showVisualizer && (
         <Visualizer
-          analyzerNode={analyzerNodeRef.current}
-          audioContext={audioContextRef.current}
+          analyzerNode={analyzerNode}
+          audioContext={audioContext}
           currentTrack={currentTrack}
           onClose={() => setShowVisualizer(false)}
           isPlaying={isPlaying}
