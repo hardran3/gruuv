@@ -225,3 +225,23 @@ export interface ActivityTask {
   status: 'pending' | 'working' | 'success' | 'failed';
   message?: string;
 }
+
+export interface LiveRoom {
+  id: string; // Host pubkey
+  host: string; 
+  title: string;
+  description?: string;
+  queue: Track[]; // From Kind 32401
+  status: 'PLAYING' | 'PAUSED'; // From Kind 32402
+  currentTrackId?: string; // SHA256 or ID from Kind 32402
+  position: number; // From Kind 32402
+  lastUpdate: number; // Heartbeat timestamp
+}
+
+export interface LiveChatMessage {
+  id: string;
+  pubkey: string;
+  content: string;
+  createdAt: number;
+  roomId: string;
+}

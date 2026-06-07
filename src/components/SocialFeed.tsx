@@ -47,6 +47,8 @@ interface SocialFeedProps {
   userPubkey?: string;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
+  activeStations?: import('../types').LiveRoom[];
+  onJoinRoom?: (room: import('../types').LiveRoom) => void;
 }
 
 const SocialFeed = memo(function SocialFeed({
@@ -76,7 +78,9 @@ const SocialFeed = memo(function SocialFeed({
   communityPubkeys = [],
   userPubkey,
   libraryPresence,
-  communityPresence
+  communityPresence,
+  activeStations = [],
+  onJoinRoom
 }: SocialFeedProps) {
   const trackCounts = useMemo(() => {
     if (!isActive || tracks.length === 0) return {};
@@ -159,6 +163,67 @@ const SocialFeed = memo(function SocialFeed({
       
       {/* Left Column: Activity & Leaderboards */}
       <div className="flex-1 space-y-12">
+        {/* Live Stations Section */}
+        {activeStations.length > 0 && (
+          <section className="space-y-6">
+            <div className="flex items-center gap-2 px-1">
+              <div className="p-2 bg-orange-500/10 rounded-lg">
+                <Radio className="w-5 h-5 text-orange-500 animate-pulse" />
+              </div>
+              <div>
+                <h3 className="font-display font-black text-xl text-white tracking-tight uppercase">Live Stations</h3>
+                <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Join a live DJ session</p>
+              </div>
+            </div>
+            <div className="flex gap-4 overflow-x-auto pb-4 custom-scrollbar snap-x">
+              {activeStations.map((station) => {
+                const profile = profiles[station.host];
+                return (
+                  <div 
+                    key={station.host}
+                    className="min-w-[280px] bg-[#16161E] rounded-3xl border border-white/5 p-5 flex flex-col gap-4 snap-start hover:border-orange-500/30 transition-all shadow-xl group"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="relative">
+                        <img 
+                          src={profile?.picture || `https://api.dicebear.com/7.x/bottts/svg?seed=${station.host.slice(0, 8)}`}
+                          className="w-12 h-12 rounded-2xl border border-white/10"
+                        />
+                        <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-orange-500 rounded-full border-2 border-[#16161E] flex items-center justify-center">
+                          <div className="w-1.5 h-1.5 bg-white rounded-full animate-ping" />
+                        </div>
+                      </div>
+                      <div className="truncate">
+                        <h4 className="text-sm font-black text-white truncate">{station.title}</h4>
+                        <p className="text-[10px] font-bold text-orange-500 uppercase tracking-tighter">
+                          DJ {profile?.name || 'Anon'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex-1 min-h-[40px] bg-black/20 rounded-xl p-3 flex items-center gap-3 border border-white/5">
+                      <Volume2 className="w-4 h-4 text-zinc-500 shrink-0" />
+                      <div className="truncate">
+                        <p className="text-[10px] font-black text-zinc-300 truncate">
+                          {station.status === 'PLAYING' ? 'Now Playing' : 'On Air'}
+                        </p>
+                        <p className="text-[9px] font-bold text-zinc-600 truncate italic">
+                          State synced via Nostr
+                        </p>
+                      </div>
+                    </div>
+                    <button 
+                      onClick={() => onJoinRoom?.(station)}
+                      className="w-full py-3 bg-orange-500 hover:bg-orange-400 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-orange-500/10 transition-all active:scale-95"
+                    >
+                      Listen Live
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Community Activity Live Feed */}
         {activityFeed.length > 0 && (
           <section className="space-y-6">

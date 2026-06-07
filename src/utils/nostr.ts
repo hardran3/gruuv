@@ -98,6 +98,9 @@ class NostrBlossomManager {
   private onTrackCallback?: (track: Track) => void;
   private onPlaylistCallback?: (playlist: Playlist) => void;
   private onStatusCallback?: (status: UserStatus) => void;
+  private onLivePlaylistCallback?: (pubkey: string, queue: Track[], title: string) => void;
+  private onLiveStateCallback?: (pubkey: string, state: any) => void;
+  private onLiveChatCallback?: (pubkey: string, msg: any) => void;
   private onProfileCallback?: (profile: Partial<NostrProfile>) => void;
   private connectionSettings: ConnectionSettings;
   private transientRelays: NostrRelay[] = [];
@@ -754,11 +757,17 @@ class NostrBlossomManager {
   public registerCallbacks(
     onTrack: (track: Track) => void,
     onPlaylist: (playlist: Playlist) => void,
-    onStatus?: (status: UserStatus) => void
+    onStatus?: (status: UserStatus) => void,
+    onLivePlaylist?: (pk: string, queue: Track[], title: string) => void,
+    onLiveState?: (pk: string, state: any) => void,
+    onLiveChat?: (pk: string, msg: any) => void
   ) {
     this.onTrackCallback = onTrack;
     this.onPlaylistCallback = onPlaylist;
     if (onStatus) this.onStatusCallback = onStatus;
+    if (onLivePlaylist) this.onLivePlaylistCallback = onLivePlaylist;
+    if (onLiveState) this.onLiveStateCallback = onLiveState;
+    if (onLiveChat) this.onLiveChatCallback = onLiveChat;
   }
 
   public registerProfileCallback(cb: (profile: Partial<NostrProfile>) => void) {
@@ -834,15 +843,13 @@ class NostrBlossomManager {
         // Subscribe to Music Tracks, Playlists and User Statuses (NIP-38)
         const tracksSub = ['REQ', 'gruuv_tracks', { kinds: [36787, 1063, 34139], '#t': ['gruuv', 'grooveblossom'], limit: 250 }];
         const statusSub = ['REQ', 'gruuv_statuses', { kinds: [30315], '#d': ['music', 'general'], limit: 100 }];
+        const liveDiscoverySub = ['REQ', 'gruuv_live_rooms', { kinds: [32401, 32402], '#t': ['gruuv-live-room'], limit: 100 }];
         const communitySub = ['REQ', 'gruuv_global_community', { kinds: [30000], '#d': ['gruuv community'], limit: 500 }];
 
         ws.send(JSON.stringify(tracksSub));
-        try {
-          ws.send(JSON.stringify(statusSub));
-        } catch (_) {}
-        try {
-          ws.send(JSON.stringify(communitySub));
-        } catch (_) {}
+        try { ws.send(JSON.stringify(statusSub)); } catch (_) {}
+        try { ws.send(JSON.stringify(liveDiscoverySub)); } catch (_) {}
+        try { ws.send(JSON.stringify(communitySub)); } catch (_) {}
 
         // Send active user profile config subscription (Kind 10002 and Kind 10063) if logged in
         if (this.activePubkey) {
@@ -1302,6 +1309,31 @@ class NostrBlossomManager {
           };
 
           if (this.onStatusCallback) this.onStatusCallback(status);
+        } else if (kind === 32401) {
+          // Live Station Playlist
+          try {
+            const dTag = tags.find(t => t[0] === 'd')?.[1];
+            const title = tags.find(t => t[0] === 'title')?.[1] || 'Live Station';
+            if (dTag && this.onLivePlaylistCallback) {
+              const queue = JSON.parse(content);
+              this.onLivePlaylistCallback(pubkey, queue, title);
+            }
+          } catch (_) {}
+        } else if (kind === 32402) {
+          // Live Playback State
+          try {
+            const dTag = tags.find(t => t[0] === 'd')?.[1];
+            if (dTag && this.onLiveStateCallback) {
+              const state = JSON.parse(content);
+              this.onLiveStateCallback(pubkey, state);
+            }
+          } catch (_) {}
+        } else if (kind === 22402) {
+          // Live Chat
+          const dTag = tags.find(t => t[0] === 'd')?.[1];
+          if (dTag && this.onLiveChatCallback) {
+            this.onLiveChatCallback(pubkey, { id, content, createdAt: created_at, roomId: dTag });
+          }
         } else if (kind === 10002) {
           // Parse NIP-65 Relay List Metadata for Outbox
           const discovered: {url: string, read: boolean, write: boolean}[] = [];
@@ -2238,7 +2270,96 @@ class NostrBlossomManager {
     return false;
   }
 
-  // NIP-38 User Status broadcasting (Kind 30315)
+  public async publishStationPlaylist(queue: Track[], title: string, roomId: string): Promise<any> {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const buildTags = () => [
+      ['d', roomId],
+      ['t', 'gruuv-live-room'],
+      ['title', title]
+    ];
+    
+    const content = JSON.stringify(queue.map(t => ({
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      url: t.url,
+      sha256: t.sha256,
+      image: t.image,
+      duration: t.duration,
+      pubkey: t.pubkey
+    })));
+
+    let signedEvent: any = null;
+    const rawEvent = {
+      kind: 32401,
+      created_at: timestamp,
+      content,
+      tags: buildTags()
+    };
+
+    if (this.activeProfile?.privkey) {
+      signedEvent = finalizeEvent(rawEvent, hexToBytes(this.activeProfile.privkey));
+    } else if (this.connectionSettings.useExtensionIfAvailable && (window as any).nostr) {
+      signedEvent = await (window as any).nostr.signEvent(rawEvent);
+    }
+
+    if (signedEvent) return this.publishWithConfirmation(signedEvent);
+    throw new Error('Unable to sign playlist event');
+  }
+
+  public async publishPlaybackState(track: Track | null, pos: number, status: 'PLAYING' | 'PAUSED', roomId: string): Promise<any> {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const content = JSON.stringify({
+      sha256: track?.sha256 || track?.id,
+      position: pos,
+      status,
+      createdAt: timestamp
+    });
+
+    const rawEvent = {
+      kind: 32402,
+      created_at: timestamp,
+      content,
+      tags: [['d', roomId], ['t', 'gruuv-live-room']]
+    };
+
+    let signedEvent: any = null;
+    if (this.activeProfile?.privkey) {
+      signedEvent = finalizeEvent(rawEvent, hexToBytes(this.activeProfile.privkey));
+    } else if (this.connectionSettings.useExtensionIfAvailable && (window as any).nostr) {
+      signedEvent = await (window as any).nostr.signEvent(rawEvent);
+    }
+
+    if (signedEvent) {
+      this.broadcastEvent(signedEvent);
+      return signedEvent;
+    }
+  }
+
+  public async publishChatMessage(msg: string, roomId: string): Promise<any> {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const rawEvent = {
+      kind: 22402,
+      created_at: timestamp,
+      content: msg,
+      tags: [['d', roomId], ['t', 'gruuv-live-room']]
+    };
+
+    let signedEvent: any = null;
+    if (this.activeProfile?.privkey) {
+      signedEvent = finalizeEvent(rawEvent, hexToBytes(this.activeProfile.privkey));
+    } else if (this.connectionSettings.useExtensionIfAvailable && (window as any).nostr) {
+      signedEvent = await (window as any).nostr.signEvent(rawEvent);
+    }
+
+    if (signedEvent) {
+      this.broadcastEvent(signedEvent);
+      return signedEvent;
+    }
+  }
+
+  // NIP-38 User Status broadcasting (Kind 30315) - SOCIAL PULSE ONLY
   public async publishUserStatus(track: Track | null, expiration?: number): Promise<PublishReport | null> {
     const timestamp = Math.floor(Date.now() / 1000);
     const pubkey = this.activeProfile?.pubkey || this.activePubkey;
@@ -2260,14 +2381,18 @@ class NostrBlossomManager {
       ];
       
       if (track) {
-        // Link to the track using an 'a' tag (replaceable event reference)
+        // Alignment with Spec: title, artist, image tags
+        tags.push(['title', track.title]);
+        tags.push(['artist', track.artist]);
+        if (track.image) tags.push(['image', track.image]);
+
+        // Link to the track using an 'a' tag
         if (track.pubkey && track.dTag) {
           tags.push(['a', `36787:${track.pubkey}:${track.dTag}`]);
         } else {
           tags.push(['e', track.id]);
         }
         
-        // Add r tag with the track URL if it's public (NIP-38 recommendation)
         if (track.url.startsWith('http')) {
           tags.push(['r', track.url]);
         }
@@ -2276,11 +2401,8 @@ class NostrBlossomManager {
           tags.push(['expiration', String(expiration)]);
         }
 
-        // Add alt tag for non-supporting clients
         tags.push(['alt', `Now playing: ${track.title} by ${track.artist} on Gruuv`]);
       } else {
-        // Clear status: NIP-38 says empty content is the clear signal.
-        // We also add an alt tag for clarity.
         tags.push(['alt', 'Music stopped']);
       }
 

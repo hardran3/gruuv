@@ -24,7 +24,8 @@ import {
   MoreVertical,
   Activity,
   Loader,
-  Tag
+  Tag,
+  Radio
 } from 'lucide-react';
 import { Track, Playlist } from '../types';
 
@@ -54,6 +55,8 @@ interface PlayerProps {
   tracks: Track[];
   queueLength: number;
   userPubkey?: string;
+  authorityMode?: 'local' | 'guest';
+  isLive?: boolean;
 }
 
 const Player = memo(function PlayerComponent({
@@ -81,8 +84,11 @@ const Player = memo(function PlayerComponent({
   onViewMetadata,
   tracks,
   queueLength,
-  userPubkey
+  userPubkey,
+  authorityMode = 'local',
+  isLive = false
 }: PlayerProps) {
+  const isGuest = authorityMode === 'guest';
   const [showPlaylistMenu, setShowPlaylistMenu] = useState(false);
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -286,9 +292,17 @@ const Player = memo(function PlayerComponent({
                 <h3 className="text-xs sm:text-sm font-semibold text-white tracking-wide truncate hover:text-orange-400 transition-colors" title={currentTrack.title}>
                   {currentTrack.title}
                 </h3>
-                <p className="text-[10px] sm:text-xs text-zinc-400 truncate mt-0.5" title={currentTrack.artist}>
-                  {currentTrack.artist}
-                </p>
+                <div className="flex items-center gap-2 mt-0.5 min-w-0">
+                  <p className="text-[10px] sm:text-xs text-zinc-400 truncate" title={currentTrack.artist}>
+                    {currentTrack.artist}
+                  </p>
+                  {(isLive || isGuest) && (
+                    <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-orange-500 text-white text-[8px] font-black uppercase tracking-tighter shrink-0 animate-pulse">
+                      <Radio className="w-2 h-2" />
+                      Live
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Options Menu Trigger */}
@@ -364,7 +378,7 @@ const Player = memo(function PlayerComponent({
           {/* Previous Button */}
           <button 
             onClick={onPrevious}
-            disabled={!currentTrack}
+            disabled={!currentTrack || isGuest}
             className="text-zinc-400 hover:text-white transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
             id="player-control-prev"
           >
@@ -374,7 +388,7 @@ const Player = memo(function PlayerComponent({
           {/* Play/Pause Main */}
           <button 
             onClick={onTogglePlay}
-            disabled={!currentTrack && queueLength === 0}
+            disabled={(!currentTrack && queueLength === 0) || isGuest}
             className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 transition-transform shadow-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             id="player-control-play-pause"
           >
@@ -388,7 +402,7 @@ const Player = memo(function PlayerComponent({
           {/* Next Button */}
           <button 
             onClick={onNext}
-            disabled={!currentTrack && queueLength === 0}
+            disabled={(!currentTrack && queueLength === 0) || isGuest}
             className="text-zinc-400 hover:text-white transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
             id="player-control-next"
           >
@@ -426,7 +440,7 @@ const Player = memo(function PlayerComponent({
               min="0"
               max={duration || 100}
               value={progress}
-              disabled={!currentTrack}
+              disabled={!currentTrack || isGuest}
               onChange={(e) => onSeek(Number(e.target.value))}
               className="absolute inset-0 opacity-0 cursor-pointer w-full disabled:cursor-not-allowed"
             />

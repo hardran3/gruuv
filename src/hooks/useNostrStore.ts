@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, MusicalProfile, AlbumGroup, ActivityTask } from '../types';
+import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, MusicalProfile, AlbumGroup, ActivityTask, LiveRoom, LiveChatMessage } from '../types';
 import { nostrClient } from '../utils/nostr';
 import { 
   getAllTracks, 
@@ -40,6 +40,8 @@ export function useNostrStore(
   const [albums, setAlbums] = useState<AlbumGroup[]>([]);
   const [topTracks, setTopTracks] = useState<Track[]>([]);
   const [activeTasks, setActiveTasks] = useState<ActivityTask[]>([]);
+  const [liveStations, setLiveStations] = useState<Record<string, LiveRoom>>({});
+  const [liveChat, setLiveChat] = useState<LiveChatMessage[]>([]);
   const [globalFollows, setGlobalFollows] = useState<Record<string, string[]>>(() => {
     try {
       return JSON.parse(localStorage.getItem('gruuv_global_follows_cache') || '{}');
@@ -65,6 +67,11 @@ export function useNostrStore(
     });
     return counts;
   }, [globalFollows]);
+
+  const activeStations = useMemo(() => {
+    const now = Math.floor(Date.now() / 1000);
+    return (Object.values(liveStations) as LiveRoom[]).filter(s => (now - s.lastUpdate) < 180);
+  }, [liveStations]);
 
   const setTracks = useCallback((newTracks: Track[] | ((prev: Track[]) => Track[])) => {
     setTracksState(prev => {
@@ -295,7 +302,35 @@ export function useNostrStore(
       nostrClient.registerCallbacks(
         (t) => { pendingTracksRef.current.push(t); nostrClient.setLastKnownTimestamp(t.createdAt); scheduleBatchUpdate(); },
         (pl) => { pendingPlaylistsRef.current.push(pl); nostrClient.setLastKnownTimestamp(pl.createdAt); scheduleBatchUpdate(); },
-        (s) => { pendingStatusesRef.current.push(s); scheduleBatchUpdate(); }
+        (s) => { pendingStatusesRef.current.push(s); scheduleBatchUpdate(); },
+        (pk, queue, title) => {
+          setLiveStations(prev => {
+            const existing = prev[pk] || { id: pk, host: pk, title, queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
+            return { ...prev, [pk]: { ...existing, queue, title } };
+          });
+        },
+        (pk, state) => {
+          setLiveStations(prev => {
+            const existing = prev[pk] || { id: pk, host: pk, title: 'Live Station', queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
+            return { 
+              ...prev, 
+              [pk]: { 
+                ...existing, 
+                currentTrackId: state.sha256, 
+                position: state.position, 
+                status: state.status, 
+                lastUpdate: state.createdAt || Math.floor(Date.now() / 1000) 
+              } 
+            };
+          });
+        },
+        (pk, msg) => {
+          setLiveChat(prev => {
+            const exists = prev.some(m => m.id === msg.id);
+            if (exists) return prev;
+            return [...prev, { id: msg.id, pubkey: pk, content: msg.content, createdAt: msg.createdAt, roomId: msg.roomId }].slice(-100);
+          });
+        }
       );
       nostrClient.registerCommunityListCallback(setCommunityPubkeys);
       nostrClient.registerMusicalProfileCallback(setMusicalProfile);
@@ -383,6 +418,10 @@ export function useNostrStore(
     followersCount,
     libraryMode,
     requestedProfilesRef,
+    liveStations,
+    activeStations,
+    liveChat,
+    setLiveChat,
     setTracks,
     setPlaylists,
     setProfiles,

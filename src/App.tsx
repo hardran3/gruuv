@@ -5,7 +5,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Sparkle, Compass, Radio, Library, UploadCloud, Sliders, Search as SearchIcon, Key, RefreshCw } from 'lucide-react';
-import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, UploadQueueItem, MusicalProfile, AlbumGroup } from './types';
+import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, UploadQueueItem, MusicalProfile, AlbumGroup, LiveRoom, LiveChatMessage } from './types';
 import Sidebar from './components/Sidebar';
 import Player from './components/Player';
 import Explore from './components/Explore';
@@ -70,6 +70,7 @@ export default function App() {
     currentIndex,
     showQueueDrawer,
     authorityMode,
+    isLive,
     audioRef,
     analyzerNode,
     audioContext,
@@ -84,6 +85,7 @@ export default function App() {
     setCurrentIndex,
     setShowQueueDrawer,
     setAuthorityMode,
+    setIsLive,
     
     playTrack,
     playCollection,
@@ -122,6 +124,10 @@ export default function App() {
     followersCount,
     libraryMode,
     requestedProfilesRef,
+    liveStations,
+    activeStations,
+    liveChat,
+    setLiveChat,
     setTracks,
     setPlaylists,
     setProfiles,
@@ -162,6 +168,7 @@ export default function App() {
   const [trackMetadataModal, setTrackMetadataModal] = useState<Track | null>(null);
   const [albumMetadataModal, setAlbumMetadataModal] = useState<AlbumGroup | null>(null);
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
+  const [activeLiveRoom, setActiveLiveRoom] = useState<LiveRoom | null>(null);
 
   // High-speed O(1) lookup sets for library and community presence badges
   const presenceSets = useMemo(() => {
@@ -1317,6 +1324,37 @@ export default function App() {
     }
   };
 
+  // Guest Mode Sync: Follow DJ's playback state
+  useEffect(() => {
+    if (authorityMode !== 'guest' || !activeLiveRoom) return;
+
+    const latestRoomState = liveStations[activeLiveRoom.host];
+    if (latestRoomState) {
+      if (latestRoomState.currentTrackId !== (currentTrack?.sha256 || currentTrack?.id)) {
+        const targetTrack = latestRoomState.queue.find(t => (t.sha256 || t.id) === latestRoomState.currentTrackId);
+        if (targetTrack) {
+          playTrack(targetTrack);
+        }
+      }
+      syncPosition(latestRoomState.position, latestRoomState.status);
+    }
+  }, [liveStations, authorityMode, activeLiveRoom, currentTrack, syncPosition, playTrack]);
+
+  const handleJoinRoom = useCallback((room: import('./types').LiveRoom) => {
+    setActiveLiveRoom(room);
+    setAuthorityMode('guest');
+    if (room.queue.length > 0) {
+      setQueue(room.queue);
+      const targetTrack = room.queue.find(t => (t.sha256 || t.id) === room.currentTrackId);
+      if (targetTrack) {
+        syncPosition(room.position, room.status);
+        if (currentTrack?.sha256 !== targetTrack.sha256) {
+          playTrack(targetTrack);
+        }
+      }
+    }
+  }, [setQueue, setAuthorityMode, syncPosition, currentTrack, playTrack]);
+
   return (
     <div className="flex flex-col h-[100dvh] bg-[#0F0F13] text-zinc-100 overflow-hidden font-sans antialiased">
       <div className="flex flex-1 overflow-hidden">
@@ -1536,6 +1574,8 @@ export default function App() {
                   userPubkey={userProfile?.pubkey}
                   libraryPresence={libraryPresence}
                   communityPresence={communityPresence}
+                  activeStations={activeStations}
+                  onJoinRoom={handleJoinRoom}
                 />
               </div>
 
@@ -1678,17 +1718,24 @@ export default function App() {
           </main>
         </div>
 
-        {/* Right Sidebar - Discovery & Community */}
-        <div className="hidden xl:block h-full shrink-0">
-          <RightSidebar
-            tracks={tracks}
-            profiles={profiles}
-            userStatuses={userStatuses}
-            onViewUserLibrary={handleViewUserLibrary}
-            activeUsersPubkeys={activeUsersPubkeys}
-            followersCount={followersCount}
-          />
-        </div>
+        {/* Right Sidebar - Exclusive Chat for Live Rooms */}
+        {activeLiveRoom && (
+          <div className="hidden xl:block h-full shrink-0">
+            <RightSidebar
+              room={activeLiveRoom}
+              chat={liveChat.filter(m => (m as any).roomId === activeLiveRoom.id)}
+              profiles={profiles}
+              userProfile={userProfile}
+              onSendMessage={(msg) => {
+                nostrClient.publishChatMessage(msg, activeLiveRoom.id);
+              }}
+              onClose={() => {
+                setActiveLiveRoom(null);
+                setAuthorityMode('local');
+              }}
+            />
+          </div>
+        )}
       </div>
     </div>
 
@@ -1719,8 +1766,9 @@ export default function App() {
         tracks={tracks}
         queueLength={queue.length}
         userPubkey={userProfile?.pubkey}
+        authorityMode={authorityMode}
+        isLive={isLive}
         />
-
 
       {/* Visualizer Overlay */}
       {showVisualizer && (
@@ -1862,6 +1910,25 @@ export default function App() {
           onClose={() => setShowQueueDrawer(false)}
           onViewMetadata={handleShowTrackInfo}
           isPlaying={isPlaying}
+          isLive={isLive}
+          onToggleLive={() => {
+            const newLive = !isLive;
+            setIsLive(newLive);
+            if (newLive && userProfile) {
+              setActiveLiveRoom({
+                id: userProfile.pubkey,
+                host: userProfile.pubkey,
+                title: `${userProfile.name}'s Station`,
+                queue,
+                status: isPlaying ? 'PLAYING' : 'PAUSED',
+                position: audioRef.current?.currentTime || 0,
+                lastUpdate: Math.floor(Date.now() / 1000)
+              });
+            } else if (!newLive && activeLiveRoom?.host === userProfile?.pubkey) {
+              setActiveLiveRoom(null);
+            }
+          }}
+          canGoLive={authorityMode === 'local' && !!userProfile?.pubkey}
         />
       )}
 

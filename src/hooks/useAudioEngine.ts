@@ -23,6 +23,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
   const [authorityMode, setAuthorityMode] = useState<AuthorityMode>('local');
+  const [isLive, setIsLive] = useState(false);
 
   // Refs for audio elements and Web Audio
   const audioRef = useRef<HTMLAudioElement>(new Audio());
@@ -263,6 +264,55 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     }
   }, [authorityMode]);
 
+  // Live Room Heartbeat (Host)
+  useEffect(() => {
+    if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey) return;
+
+    const roomId = userProfile.pubkey;
+    const pulse = async () => {
+      if (audioRef.current) {
+        nostrClient.publishPlaybackState(
+          currentTrack,
+          audioRef.current.currentTime,
+          isPlaying ? 'PLAYING' : 'PAUSED',
+          roomId
+        );
+      }
+    };
+
+    // Initial pulse when going live
+    pulse();
+    nostrClient.publishStationPlaylist(queue, `${userProfile.name}'s Station`, roomId);
+
+    const interval = setInterval(pulse, 30000);
+    return () => clearInterval(interval);
+  }, [isLive, authorityMode, userProfile?.pubkey]);
+
+  // Immediate broadcast on state change (Host)
+  const triggerLiveBroadcast = useCallback(() => {
+    if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey) return;
+    const roomId = userProfile.pubkey;
+    nostrClient.publishPlaybackState(
+      currentTrack,
+      audioRef.current.currentTime,
+      isPlaying ? 'PLAYING' : 'PAUSED',
+      roomId
+    );
+  }, [isLive, authorityMode, userProfile?.pubkey, currentTrack, isPlaying]);
+
+  useEffect(() => {
+    if (isLive && authorityMode === 'local') {
+      triggerLiveBroadcast();
+    }
+  }, [isPlaying, currentTrack?.id]);
+
+  useEffect(() => {
+    if (!isLive && isLive !== undefined && authorityMode === 'local' && userProfile?.pubkey) {
+       // Optional: Notify network that we are no longer live? 
+       // For now, let the 180s rule handle it.
+    }
+  }, [isLive]);
+
   // NIP-38 Status Broadcasting
   useEffect(() => {
     if (!userProfile?.pubkey || !audioRef.current || authorityMode === 'guest') return;
@@ -502,6 +552,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     currentIndex,
     showQueueDrawer,
     authorityMode,
+    isLive,
     audioRef,
     analyzerNode: analyzerNodeRef.current,
     audioContext: audioContextRef.current,
@@ -516,6 +567,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     setCurrentIndex,
     setShowQueueDrawer,
     setAuthorityMode,
+    setIsLive,
     
     playTrack,
     playCollection,

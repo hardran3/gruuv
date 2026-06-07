@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Play, Pause, Trash2, X, EyeOff, GripVertical, Award, Save, MoreVertical, Tag } from 'lucide-react';
+import { Play, Pause, Trash2, X, EyeOff, GripVertical, Award, Save, MoreVertical, Tag, Radio } from 'lucide-react';
 import { Track } from '../types';
 import { Reorder, useDragControls } from 'motion/react';
 import React, { useState, useRef } from 'react';
@@ -19,6 +19,9 @@ interface QueueDrawerProps {
   onClose: () => void;
   onViewMetadata?: (track: Track) => void;
   isPlaying: boolean;
+  isLive?: boolean;
+  onToggleLive?: () => void;
+  canGoLive?: boolean;
 }
 
 function QueueItem({ 
@@ -164,7 +167,10 @@ export default function QueueDrawer({
   onSaveQueueAsPlaylist, 
   onClose,
   onViewMetadata,
-  isPlaying 
+  isPlaying,
+  isLive,
+  onToggleLive,
+  canGoLive
 }: QueueDrawerProps) {
 
   return (
@@ -177,6 +183,19 @@ export default function QueueDrawer({
           <span className="font-mono text-[10px] bg-zinc-800 text-zinc-400 px-1.5 py-0.5 rounded">
             {queue.length} Tracks
           </span>
+          {canGoLive && (
+            <button
+              onClick={onToggleLive}
+              className={`ml-2 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-tighter transition-all flex items-center gap-1.5 border ${
+                isLive 
+                  ? 'bg-orange-500 text-white border-orange-400 shadow-[0_0_10px_rgba(249,115,22,0.5)] animate-pulse' 
+                  : 'bg-black/20 text-zinc-500 border-white/5 hover:text-orange-400 hover:border-orange-500/20'
+              }`}
+            >
+              <Radio className={`w-2.5 h-2.5 ${isLive ? 'text-white' : ''}`} />
+              {isLive ? 'LIVE' : 'GO LIVE'}
+            </button>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {queue.length > 0 && (
