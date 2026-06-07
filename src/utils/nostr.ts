@@ -98,8 +98,8 @@ class NostrBlossomManager {
   private onTrackCallback?: (track: Track) => void;
   private onPlaylistCallback?: (playlist: Playlist) => void;
   private onStatusCallback?: (status: UserStatus) => void;
-  private onLivePlaylistCallback?: (pubkey: string, queue: Track[], title: string) => void;
-  private onLiveStateCallback?: (pubkey: string, state: any) => void;
+  private onLivePlaylistCallback?: (pubkey: string, queue: Track[], title: string, createdAt: number) => void;
+  private onLiveStateCallback?: (pubkey: string, state: any, createdAt: number) => void;
   private onLiveChatCallback?: (pubkey: string, msg: any) => void;
   private onProfileCallback?: (profile: Partial<NostrProfile>) => void;
   private connectionSettings: ConnectionSettings;
@@ -758,8 +758,8 @@ class NostrBlossomManager {
     onTrack: (track: Track) => void,
     onPlaylist: (playlist: Playlist) => void,
     onStatus?: (status: UserStatus) => void,
-    onLivePlaylist?: (pk: string, queue: Track[], title: string) => void,
-    onLiveState?: (pk: string, state: any) => void,
+    onLivePlaylist?: (pk: string, queue: Track[], title: string, createdAt: number) => void,
+    onLiveState?: (pk: string, state: any, createdAt: number) => void,
     onLiveChat?: (pk: string, msg: any) => void
   ) {
     this.onTrackCallback = onTrack;
@@ -1316,7 +1316,7 @@ class NostrBlossomManager {
             const title = tags.find(t => t[0] === 'title')?.[1] || 'Live Station';
             if (dTag && this.onLivePlaylistCallback) {
               const queue = JSON.parse(content);
-              this.onLivePlaylistCallback(pubkey, queue, title);
+              this.onLivePlaylistCallback(pubkey, queue, title, created_at);
             }
           } catch (_) {}
         } else if (kind === 32402) {
@@ -1325,7 +1325,7 @@ class NostrBlossomManager {
             const dTag = tags.find(t => t[0] === 'd')?.[1];
             if (dTag && this.onLiveStateCallback) {
               const state = JSON.parse(content);
-              this.onLiveStateCallback(pubkey, state);
+              this.onLiveStateCallback(pubkey, state, created_at);
             }
           } catch (_) {}
         } else if (kind === 22402) {

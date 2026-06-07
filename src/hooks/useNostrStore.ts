@@ -303,23 +303,34 @@ export function useNostrStore(
         (t) => { pendingTracksRef.current.push(t); nostrClient.setLastKnownTimestamp(t.createdAt); scheduleBatchUpdate(); },
         (pl) => { pendingPlaylistsRef.current.push(pl); nostrClient.setLastKnownTimestamp(pl.createdAt); scheduleBatchUpdate(); },
         (s) => { pendingStatusesRef.current.push(s); scheduleBatchUpdate(); },
-        (pk, queue, title) => {
+        (pk, queue, title, createdAt) => {
           setLiveStations(prev => {
-            const existing = prev[pk] || { id: pk, host: pk, title, queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
-            return { ...prev, [pk]: { ...existing, queue, title } };
+            const existing = prev[pk];
+            // Only update if the event is newer
+            if (existing && createdAt <= (existing as any).playlistLastUpdate) {
+              return prev;
+            }
+            const room = existing || { id: pk, host: pk, title, queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
+            return { ...prev, [pk]: { ...room, queue, title, playlistLastUpdate: createdAt } };
           });
         },
-        (pk, state) => {
+        (pk, state, createdAt) => {
           setLiveStations(prev => {
-            const existing = prev[pk] || { id: pk, host: pk, title: 'Live Station', queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
+            const existing = prev[pk];
+            // Only update if the event is newer
+            if (existing && createdAt <= (existing as any).stateLastUpdate) {
+              return prev;
+            }
+            const room = existing || { id: pk, host: pk, title: 'Live Station', queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
             return { 
               ...prev, 
               [pk]: { 
-                ...existing, 
+                ...room, 
                 currentTrackId: state.sha256, 
                 position: state.position, 
                 status: state.status, 
-                lastUpdate: state.createdAt || Math.floor(Date.now() / 1000) 
+                lastUpdate: state.createdAt || createdAt,
+                stateLastUpdate: createdAt
               } 
             };
           });
