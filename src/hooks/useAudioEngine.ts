@@ -174,8 +174,12 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       loadAndPlayIndex(nextIndex);
     } else {
       setIsPlaying(false);
+      // Automatically end live session if we reach the end of the playlist
+      if (isLive) {
+        setIsLive(false);
+      }
     }
-  }, [queue, getNextTrackIndex, loadAndPlayIndex, authorityMode]);
+  }, [queue, getNextTrackIndex, loadAndPlayIndex, authorityMode, isLive, setIsLive]);
 
   const skipPrevious = useCallback(() => {
     if (authorityMode === 'guest') return;
