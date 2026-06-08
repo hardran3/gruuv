@@ -59,6 +59,9 @@ export class ClientManager {
           
           this.subscribeToUserMusicData(ws);
         }
+
+        // Trigger historical scan or delta sync for this relay connection
+        this.syncRelayOnConnect(ws, relay.url);
       };
 
       ws.onmessage = (event) => {
@@ -727,5 +730,124 @@ export class ClientManager {
 
     onProgress({ relays: totalRelays, totalRelays, events: eventsFound, status: this.core.scanAborted ? 'Scan stopped' : 'Deep scan complete!' });
     localStorage.setItem('gruuv_last_sync_timestamp', String(this.core.lastEventTimestamp));
+  }
+
+  private async syncRelayOnConnect(ws: WebSocket, url: string) {
+    const hasRunBefore = localStorage.getItem('gruuv_has_run_before') === 'true';
+    
+    if (!hasRunBefore) {
+      console.log(`[Sync] Starting automated historical light scan on relay: ${url}`);
+      try {
+        await this.scanSingleRelay(ws, url);
+        // Mark that at least one scan has run successfully
+        localStorage.setItem('gruuv_has_run_before', 'true');
+      } catch (e) {
+        console.warn(`[Sync] Light scan failed on relay: ${url}`, e);
+      }
+    } else {
+      const lastTs = parseInt(localStorage.getItem('gruuv_last_sync_timestamp') || '0');
+      if (lastTs > 0) {
+        console.log(`[Sync] Starting automated delta sync on relay: ${url} since ${lastTs}`);
+        try {
+          await this.syncSingleRelay(ws, url, lastTs);
+        } catch (e) {
+          console.warn(`[Sync] Delta sync failed on relay: ${url}`, e);
+        }
+      }
+    }
+  }
+
+  private scanSingleRelay(ws: WebSocket, url: string): Promise<void> {
+    return new Promise((resolve) => {
+      let currentUntil = Math.floor(Date.now() / 1000);
+      let relayEvents = 0;
+      let activeSubId: string | null = null;
+      let onMessage: ((event: MessageEvent) => void) | null = null;
+
+      const cleanup = () => {
+        if (activeSubId && ws && ws.readyState === WebSocket.OPEN) {
+          try { ws.send(JSON.stringify(['CLOSE', activeSubId])); } catch (_) {}
+        }
+        if (onMessage && ws) {
+          try { ws.removeEventListener('message', onMessage); } catch (_) {}
+        }
+      };
+
+      const fetchNextBatch = () => {
+        if (!ws || ws.readyState !== WebSocket.OPEN || this.core.scanAborted) {
+          cleanup();
+          return resolve();
+        }
+        
+        const subId = `light_${Math.random().toString(36).substr(2, 4)}`;
+        activeSubId = subId;
+        let batchCount = 0;
+        let oldestInBatch = currentUntil;
+
+        onMessage = (event: MessageEvent) => {
+          try {
+            this.core.handleRelayMessage(event.data);
+
+            const data = JSON.parse(event.data);
+            if (data[0] === 'EVENT' && data[1] === subId) {
+              batchCount++;
+              relayEvents++;
+              const createdAt = data[2].created_at;
+              if (createdAt < oldestInBatch) oldestInBatch = createdAt;
+            } else if (data[0] === 'EOSE' && data[1] === subId) {
+              cleanup();
+              
+              if (batchCount > 0 && oldestInBatch < currentUntil && !this.core.scanAborted) {
+                currentUntil = oldestInBatch;
+                setTimeout(fetchNextBatch, 50); // 50ms yield
+              } else {
+                localStorage.setItem('gruuv_last_sync_timestamp', String(this.core.lastEventTimestamp));
+                resolve();
+              }
+            }
+          } catch (_) {
+            cleanup();
+            resolve();
+          }
+        };
+
+        ws.addEventListener('message', onMessage);
+        ws.send(JSON.stringify(['REQ', subId, {
+          kinds: [36787, 1063, 34139],
+          '#t': ['gruuv', 'grooveblossom'],
+          until: currentUntil - 1,
+          limit: 250
+        }]));
+      };
+
+      fetchNextBatch();
+    });
+  }
+
+  private syncSingleRelay(ws: WebSocket, url: string, since: number): Promise<void> {
+    return new Promise((resolve) => {
+      const subId = `delta_${Math.random().toString(36).substr(2, 4)}`;
+      
+      const onMessage = (event: MessageEvent) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data[0] === 'EOSE' && data[1] === subId) {
+            try { ws.removeEventListener('message', onMessage); } catch (_) {}
+            try { ws.send(JSON.stringify(['CLOSE', subId])); } catch (_) {}
+            localStorage.setItem('gruuv_last_sync_timestamp', String(this.core.lastEventTimestamp));
+            resolve();
+          }
+        } catch (_) {
+          resolve();
+        }
+      };
+
+      ws.addEventListener('message', onMessage);
+      ws.send(JSON.stringify(['REQ', subId, {
+        kinds: [36787, 1063, 34139],
+        '#t': ['gruuv', 'grooveblossom'],
+        since
+      }]));
+    });
   }
 }

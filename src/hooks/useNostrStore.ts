@@ -397,17 +397,6 @@ export function useNostrStore(
 
       nostrClient.connect();
 
-      // Initial Scan
-      if (!localStorage.getItem('gruuv_has_run_before')) {
-        setIsScanning(true);
-        try {
-          await nostrClient.lightScan();
-          localStorage.setItem('gruuv_has_run_before', 'true');
-        } catch {} finally { setIsScanning(false); }
-      } else {
-        const lastTs = parseInt(localStorage.getItem('gruuv_last_sync_timestamp') || '0');
-        if (lastTs > 0) nostrClient.deltaSync(lastTs);
-      }
       const feed = nostrClient.getLocalTracksFeed();
       if (feed.length > 0) setTracks(feed);
     };

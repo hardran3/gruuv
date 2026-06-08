@@ -16,7 +16,7 @@ interface AlbumArtProps extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, 
 const STALE_ART_ID = '1514525253161-7a46d19cd819';
 
 const getProcessedSrc = (src?: string) => {
-  if (!src || src.includes(STALE_ART_ID) || src.startsWith('blob:')) {
+  if (!src || src.includes(STALE_ART_ID)) {
     return DEFAULT_ALBUM_ART;
   }
   return src;
