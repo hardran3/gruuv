@@ -488,6 +488,14 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       }
     };
     
+    const onError = () => {
+      // If it's a CORS error that we are about to retry in handleAudioError, don't set isPlaying = false yet.
+      if (audio.error?.code === 4 && audio.crossOrigin === 'anonymous') {
+        return;
+      }
+      setIsPlaying(false);
+    };
+
     const onEnded = () => {
       if (authorityMode === 'guest') {
         setIsPlaying(false);
@@ -507,6 +515,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('ended', onEnded);
+    audio.addEventListener('error', onError);
 
     return () => {
       audio.removeEventListener('play', onPlay);
@@ -514,6 +523,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('error', onError);
     };
   }, [repeatMode, skipNext, preBufferNextTrack]);
 
