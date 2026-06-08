@@ -1926,7 +1926,7 @@ class NostrBlossomManager {
         allMirrorResults.push(...audioResults);
         
         audioResults.forEach(r => {
-          if (r.status === 'ok' || r.status === 'skipped') {
+          if (r.status === 'ok' || (r.status === 'skipped' && r.message !== 'Source server')) {
             fallbackAudioUrls.push(`${r.server}/${track.sha256}`);
           }
         });
@@ -2009,7 +2009,20 @@ class NostrBlossomManager {
       // Add fallback tags for successfully mirrored audio
       // DEDUPLICATE: Ensure primary URL is not added as a fallback
       const uniqueFallbacks = Array.from(new Set(fallbackAudioUrls))
-        .filter(url => url.replace(/\/+$/, '') !== track.url.replace(/\/+$/, ''));
+        .filter(url => {
+          const cleanF = url.replace(/\/+$/, '').toLowerCase();
+          const cleanT = track.url.replace(/\/+$/, '').toLowerCase();
+          if (cleanF === cleanT) return false;
+          
+          // Robust check: if they share the same hostname and the fallback is a substring of the primary (e.g. blossom standard vs .mp3 extension)
+          try {
+            const uf = new URL(url);
+            const ut = new URL(track.url);
+            if (uf.hostname === ut.hostname && (cleanT.includes(cleanF) || cleanF.includes(cleanT))) return false;
+          } catch (_) {}
+          
+          return true;
+        });
 
       uniqueFallbacks.forEach(url => {
         raw.tags.push(['fallback', url]);
