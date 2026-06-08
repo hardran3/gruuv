@@ -320,7 +320,7 @@ const Search = memo(function Search({
             </div>
           </div>
         </div>
-        <div className="bg-[#12121A] rounded-2xl border border-white/5 overflow-hidden shadow-2xl relative">
+        <div className="bg-[#12121A] rounded-2xl border border-white/5 shadow-2xl relative p-1">
           <TrackList tracks={drillDownTracks} currentTrack={currentTrack} isPlaying={isPlaying} onTrackSelect={onTrackSelect!} onPlayNext={onPlayNext!} onAddToQueue={onAddToQueue} onLike={onLike!} onZapClick={onZapClick!} playlists={playlists} onAddTrackToPlaylist={onAddTrackToPlaylist!} onCloneTrack={onCloneTrack} onBroadcastTrack={onBroadcastTrack} onCloneAlbum={onCloneAlbum} onCloneArtist={onCloneArtist} onEditTrack={onViewMetadata} onEditAlbum={onEditAlbum} onViewMetadata={onViewMetadata} onPlayAlbum={onPlayAlbum} userPubkey={userPubkey} showArtist={drillDownView.type === 'album'} showAlbum={drillDownView.type === 'artist'} showAlbumHeaders={drillDownView.type === 'artist'} audioSettings={audioSettings} onPinTrack={onPinTrack} musicalProfile={musicalProfile} libraryPresence={libraryPresence} communityPresence={communityPresence} />
         </div>
       </div>
@@ -397,7 +397,7 @@ const Search = memo(function Search({
               </div>
             )}
             {activeTab === 'tracks' && (
-              <div className="bg-[#12121A] rounded-2xl border border-white/5 overflow-hidden shadow-2xl">
+              <div className="bg-[#12121A] rounded-2xl border border-white/5 shadow-2xl p-1 relative">
                 <TrackList tracks={searchFilteredTracks} currentTrack={currentTrack} isPlaying={isPlaying} onTrackSelect={onTrackSelect!} onPlayNext={onPlayNext!} onAddToQueue={onAddToQueue} onLike={onLike!} onZapClick={onZapClick!} playlists={playlists} onAddTrackToPlaylist={onAddTrackToPlaylist!} onCloneTrack={onCloneTrack} onBroadcastTrack={onBroadcastTrack} onCloneAlbum={onCloneAlbum} onCloneArtist={onCloneArtist} onEditTrack={onViewMetadata} onEditAlbum={onEditAlbum} onViewMetadata={onViewMetadata} onPlayAlbum={onPlayAlbum} userPubkey={userPubkey} showArtist={true} showAlbum={true} audioSettings={audioSettings} onPinTrack={onPinTrack} musicalProfile={musicalProfile} libraryPresence={libraryPresence} communityPresence={communityPresence} />
               </div>
             )}

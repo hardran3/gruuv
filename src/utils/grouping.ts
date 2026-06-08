@@ -4,6 +4,7 @@
  */
 
 import { Track, AudioSettings } from '../types';
+import { sanitizeArtworkUrl } from './nostr/constants';
 
 export interface AlbumGroup {
   id: string;
@@ -409,28 +410,45 @@ export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, 
   groups.forEach(g => {
     let best = getBestVersion(g.versions, settings, userPubkey);
     
-    // Metadata Inheritance: If the chosen best version is missing crucial sorting metadata,
-    // borrow it from other versions in the same group so the album sorting doesn't break.
-    if (!best.trackNumber || !best.discNumber || !best.year) {
-      const bestClone = { ...best };
-      
-      if (!bestClone.trackNumber) {
-        const fallbackTrackNum = g.versions.find(v => v.trackNumber)?.trackNumber;
-        if (fallbackTrackNum) bestClone.trackNumber = fallbackTrackNum;
-      }
-      
-      if (!bestClone.discNumber) {
-        const fallbackDiscNum = g.versions.find(v => v.discNumber)?.discNumber;
-        if (fallbackDiscNum) bestClone.discNumber = fallbackDiscNum;
-      }
-
-      if (!bestClone.year) {
-        const fallbackYear = g.versions.find(v => v.year)?.year;
-        if (fallbackYear) bestClone.year = fallbackYear;
-      }
-      
-      best = bestClone;
+    // Metadata Inheritance: If the chosen best version is missing crucial metadata,
+    // borrow it from other versions in the same group.
+    const bestClone = { ...best };
+    
+    if (!bestClone.trackNumber) {
+      bestClone.trackNumber = g.versions.find(v => v.trackNumber)?.trackNumber;
     }
+    if (!bestClone.discNumber) {
+      bestClone.discNumber = g.versions.find(v => v.discNumber)?.discNumber;
+    }
+    if (!bestClone.year) {
+      bestClone.year = g.versions.find(v => v.year)?.year;
+    }
+    
+    const sanitizedBestImage = sanitizeArtworkUrl(bestClone.image);
+    if (!sanitizedBestImage) {
+      for (const v of g.versions) {
+        const sanitized = sanitizeArtworkUrl(v.image);
+        if (sanitized) {
+          bestClone.image = sanitized;
+          break;
+        }
+      }
+    }
+    
+    if (!bestClone.albumArtist) {
+      bestClone.albumArtist = g.versions.find(v => v.albumArtist)?.albumArtist;
+    }
+    
+    if (!bestClone.genre) {
+      bestClone.genre = g.versions.find(v => v.genre)?.genre;
+    }
+    
+    if (!bestClone.album || bestClone.album === 'Single' || bestClone.album === 'Unknown Album') {
+      const betterAlbum = g.versions.find(v => v.album && v.album !== 'Single' && v.album !== 'Unknown Album')?.album;
+      if (betterAlbum) bestClone.album = betterAlbum;
+    }
+    
+    best = bestClone;
 
     // AGGREGATION: Combine all unique publishers across all versions of this track
     const allPubkeys = new Set<string>();
@@ -579,8 +597,62 @@ export const mergeTracks = (existing: Track, incoming: Track, currentPubkey: str
                  isValidFormat(incoming.format) ? incoming.format :
                  base.format;
 
+  const getBetterAlbum = (...albums: (string | undefined)[]): string | undefined => {
+    for (const alb of albums) {
+      if (alb && alb !== 'Single' && alb !== 'Unknown Album') return alb;
+    }
+    return albums.find(alb => alb);
+  };
+  
+  const getBetterTitle = (...titles: (string | undefined)[]): string | undefined => {
+    for (const t of titles) {
+      if (t && t !== 'Unknown Song') return t;
+    }
+    return titles.find(t => t);
+  };
+
+  const getBetterArtist = (...artists: (string | undefined)[]): string | undefined => {
+    for (const a of artists) {
+      if (a && a !== 'Unknown Nostr Artist' && a !== 'Unknown Artist') return a;
+    }
+    return artists.find(a => a);
+  };
+
+  const image = sanitizeArtworkUrl(base.image) || sanitizeArtworkUrl(existing.image) || sanitizeArtworkUrl(incoming.image);
+  const title = getBetterTitle(base.title, existing.title, incoming.title) || base.title;
+  const artist = getBetterArtist(base.artist, existing.artist, incoming.artist) || base.artist;
+  const album = getBetterAlbum(base.album, existing.album, incoming.album) || base.album;
+  const albumArtist = base.albumArtist || existing.albumArtist || incoming.albumArtist;
+  const genre = base.genre || existing.genre || incoming.genre;
+  const year = base.year || existing.year || incoming.year;
+  const trackNumber = base.trackNumber || existing.trackNumber || incoming.trackNumber;
+  const discNumber = base.discNumber || existing.discNumber || incoming.discNumber;
+  const sha256 = base.sha256 || existing.sha256 || incoming.sha256;
+  
+  const duration = (base.duration !== 240) ? base.duration :
+                   (existing.duration && existing.duration !== 240) ? existing.duration :
+                   (incoming.duration && incoming.duration !== 240) ? incoming.duration :
+                   base.duration;
+
+  const size = (base.size !== 3000000) ? base.size :
+               (existing.size && existing.size !== 3000000) ? existing.size :
+               (incoming.size && incoming.size !== 3000000) ? incoming.size :
+               base.size;
+
   return {
     ...base,
+    title,
+    artist,
+    album,
+    albumArtist,
+    genre,
+    year,
+    trackNumber,
+    discNumber,
+    sha256,
+    duration,
+    size,
+    image,
     format,
     bitrate: base.bitrate || existing.bitrate || incoming.bitrate,
     mime: base.mime || existing.mime || incoming.mime,

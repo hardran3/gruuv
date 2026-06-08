@@ -68,6 +68,7 @@ export interface NostrProfile {
   outboxRelays?: string[]; // Lightning Address (e.g., wallet@getalby.com) for Zaps
   createdAt?: number; // timestamp of the last metadata update (Kind 0)
   isGuest?: boolean; // flag for auto-generated guest accounts
+  lastFetched?: number; // local timestamp when this profile was last checked from network
 }
 
 export interface UserStatus {

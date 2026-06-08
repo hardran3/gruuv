@@ -152,6 +152,10 @@ const TrackList = memo(function TrackList({
     });
   }, [tracks, showAlbumHeaders, audioSettings, userPubkey, selectedVersions]);
 
+  const flatTrackIds = React.useMemo(() => {
+    return groupedTracks.flatMap(g => g.tracks).map(t => t.id);
+  }, [groupedTracks]);
+
   const userPlaylists = playlists.filter(p => p.creator === userPubkey || p.creator === 'Local User');
 
   const toggleMenu = (e: React.MouseEvent, trackId: string) => {
@@ -401,6 +405,9 @@ const TrackList = memo(function TrackList({
                   const isCurrent = currentTrack?.id === track.id;
                   const currentDisc = track.discNumber || '1';
                   const showDiscSeparator = hasMultipleDiscs && currentDisc !== (group.tracks[idx - 1]?.discNumber || '1');
+                  const globalIdx = flatTrackIds.indexOf(track.id);
+                  const totalTracks = flatTrackIds.length;
+                  const openUp = totalTracks > 3 && globalIdx >= totalTracks - 2 && globalIdx >= 2;
 
                   return (
                     <React.Fragment key={track.id}>
@@ -463,7 +470,7 @@ const TrackList = memo(function TrackList({
                               <MoreVertical className="w-4 h-4" />
                             </button>
                             {activeMenuId === track.id && (
-                              <div className={`absolute right-0 w-48 bg-[#1C1C26] border border-white/10 rounded-xl shadow-2xl p-1 z-50 text-left ${ (gIdx === groupedTracks.length - 1) && (idx >= group.tracks.length - 2) ? 'bottom-6' : 'top-6' }`}>
+                              <div className={`absolute right-0 w-48 bg-[#1C1C26] border border-white/10 rounded-xl shadow-2xl p-1 z-50 text-left ${ openUp ? 'bottom-6' : 'top-6' }`}>
                                 <button onClick={(e) => { e.stopPropagation(); onTrackSelect(track); setActiveMenuId(null); }} className="w-full px-3 py-1.5 text-xs text-orange-400 hover:bg-orange-500/10 rounded-lg cursor-pointer flex items-center gap-2 transition-colors font-bold border-none bg-transparent"><Play className="w-3.5 h-3.5 fill-current" />Play Now</button>
                                 <button onClick={(e) => { e.stopPropagation(); onPlayNext(track); setActiveMenuId(null); }} className="w-full px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white rounded-lg cursor-pointer flex items-center gap-2 transition-colors border-none bg-transparent"><Play className="w-3.5 h-3.5 text-zinc-500" />Play Next</button>
                                 <button onClick={(e) => { e.stopPropagation(); onAddToQueue(track); setActiveMenuId(null); }} className="w-full px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white rounded-lg cursor-pointer flex items-center gap-2 transition-colors border-none bg-transparent"><Plus className="w-3.5 h-3.5 text-zinc-500" />Add to Queue</button>

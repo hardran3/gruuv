@@ -148,6 +148,8 @@ export class BlossomManager {
 
       const authHeader = await this.getBlossomAuthHeader('upload', sha256Hex, cleanServerUrl, file, tempPrivKey, strategy.method, strategy.endpoint);
 
+      let strategyHasAuthFailure = false;
+
       for (const prefix of ['Nostr ', 'Blossom ']) {
         const currentHeader = authHeader.replace(/^Nostr /, prefix);
         try {
@@ -177,7 +179,21 @@ export class BlossomManager {
             console.log(`Endpoint ${strategy.endpoint} not found, skipping other auth variants.`);
             break; 
           }
+
+          if (status === '401' || status === '403') {
+            strategyHasAuthFailure = true;
+          }
+
+          if (!status) {
+            // Throw immediately if there's a connection/CORS/network error, as trying other strategies/variants on this host will also fail.
+            throw new Error(`Network/CORS connection failed: ${err?.message || err}`);
+          }
         }
+      }
+
+      if (strategyHasAuthFailure && !uploadSuccess) {
+        // If both Nostr and Blossom auth prefixes were rejected, bypass further strategies on this server.
+        throw new Error(`Authentication/authorization rejected by server: Status ${lastError?.message || lastError}`);
       }
     }
 
@@ -203,7 +219,8 @@ export class BlossomManager {
     sourceUrl: string,
     sha256Hex?: string,
     tempPrivKey?: string,
-    size?: number
+    size?: number,
+    signal?: AbortSignal
   ): Promise<string> {
     const cleanServerUrl = targetServerUrl.replace(/\/+$/, '');
     const mirrorUrl = `${cleanServerUrl}/mirror`;
@@ -226,7 +243,8 @@ export class BlossomManager {
           'Authorization': header,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ url: sourceUrl })
+        body: JSON.stringify({ url: sourceUrl }),
+        signal
       });
       
       if (!response.ok) {
@@ -265,38 +283,64 @@ export class BlossomManager {
     
     if (allServers.length === 0) return [];
 
+    const withTimeout = <T>(promise: Promise<T>, ms: number, defaultValue: T): Promise<T> => {
+      let timeoutId: any;
+      const timeoutPromise = new Promise<T>((resolve) => {
+        timeoutId = setTimeout(() => resolve(defaultValue), ms);
+      });
+      return Promise.race([promise, timeoutPromise]).then((res) => {
+        clearTimeout(timeoutId);
+        return res;
+      });
+    };
+
     const mirrorPromises = allServers.map(async (server) => {
       const cleanServer = server.replace(/\/+$/, '');
       const ensureProtocol = (u: string) => u.startsWith('http') ? u : `https://${u}`;
       
-      try {
-        const sourceUrlObj = new URL(ensureProtocol(sourceUrl));
-        const targetServerObj = new URL(ensureProtocol(cleanServer));
-        const sourceHost = sourceUrlObj.hostname.toLowerCase();
-        const targetHost = targetServerObj.hostname.toLowerCase();
-        
-        if (sourceHost === targetHost || sourceHost.endsWith('.' + targetHost) || targetHost.endsWith('.' + sourceHost)) {
-          return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
+      const controller = new AbortController();
+      const runMirror = async () => {
+        try {
+          const sourceUrlObj = new URL(ensureProtocol(sourceUrl));
+          const targetServerObj = new URL(ensureProtocol(cleanServer));
+          const sourceHost = sourceUrlObj.hostname.toLowerCase();
+          const targetHost = targetServerObj.hostname.toLowerCase();
+          
+          if (sourceHost === targetHost || sourceHost.endsWith('.' + targetHost) || targetHost.endsWith('.' + sourceHost)) {
+            return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
+          }
+        } catch (e) {
+          if (sourceUrl.toLowerCase().includes(cleanServer.toLowerCase().replace(/^https?:\/\//, ''))) {
+            return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
+          }
         }
-      } catch (e) {
-        if (sourceUrl.toLowerCase().includes(cleanServer.toLowerCase().replace(/^https?:\/\//, ''))) {
-          return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
-        }
-      }
 
-      try {
-        const headCheck = await fetch(`${cleanServer}/${sha256Hex}`, { method: 'HEAD' });
-        if (headCheck.ok) {
-          return { server: cleanServer, status: 'skipped' as const, message: 'Already exists' };
-        }
-      } catch (_) {}
+        try {
+          const headCheck = await fetch(`${cleanServer}/${sha256Hex}`, { 
+            method: 'HEAD',
+            signal: controller.signal 
+          });
+          if (headCheck.ok) {
+            return { server: cleanServer, status: 'skipped' as const, message: 'Already exists' };
+          }
+        } catch (_) {}
 
-      try {
-        await this.mirrorToBlossom(cleanServer, sourceUrl, sha256Hex, tempPrivKey, size);
-        return { server: cleanServer, status: 'ok' as const };
-      } catch (mirrorErr: any) {
-        return { server: cleanServer, status: 'failed' as const, message: mirrorErr?.message || String(mirrorErr) };
-      }
+        try {
+          await this.mirrorToBlossom(cleanServer, sourceUrl, sha256Hex, tempPrivKey, size, controller.signal);
+          return { server: cleanServer, status: 'ok' as const };
+        } catch (mirrorErr: any) {
+          return { server: cleanServer, status: 'failed' as const, message: mirrorErr?.message || String(mirrorErr) };
+        }
+      };
+
+      // Wrap mirroring check in a 3.5s timeout. If timeout is hit, abort the fetch and return a failed status.
+      return withTimeout(runMirror(), 3500, { server: cleanServer, status: 'failed' as const, message: 'Timeout' })
+        .then(res => {
+          if (res.status === 'failed' && res.message === 'Timeout') {
+            controller.abort();
+          }
+          return res;
+        });
     });
 
     return await Promise.all(mirrorPromises);

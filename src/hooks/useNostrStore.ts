@@ -181,6 +181,11 @@ export function useNostrStore(
             merged[pubkey] = updatedProfile;
             profilesToSave.push(updatedProfile);
             changed = true;
+          } else if (existing && (update as NostrProfile).createdAt < (existing.createdAt || 0)) {
+            const updatedProfile = { ...existing, lastFetched: (update as NostrProfile).lastFetched || Date.now() };
+            merged[pubkey] = updatedProfile;
+            profilesToSave.push(updatedProfile);
+            changed = true;
           }
         });
         return changed ? merged : prev;
@@ -488,8 +493,13 @@ export function useNostrStore(
       const missingPubkeys: string[] = [];
       const currentProfiles = profilesRef.current;
       
+      const now = Date.now();
+      const staleTime = 4 * 60 * 60 * 1000; // 4 hours
       unprocessedPubkeysRef.current.forEach(pk => {
-        if (!currentProfiles[pk] && !requestedProfilesRef.current.has(pk)) {
+        const profile = currentProfiles[pk];
+        const isMissing = !profile;
+        const isStale = profile && (!profile.lastFetched || (now - profile.lastFetched > staleTime));
+        if ((isMissing || isStale) && !requestedProfilesRef.current.has(pk)) {
           missingPubkeys.push(pk);
           requestedProfilesRef.current.add(pk);
         }

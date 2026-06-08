@@ -19,5 +19,11 @@ All modifications to scanning (Nostr) and ingestion (React) MUST adhere to the [
 - Only discover tracks tagged with `gruuv` or `grooveblossom`. Do NOT expand to generic 'music' or 'audio' tags.
 - Kind 36787 tracks MUST have the application tags to be included.
 
+### 4. Code Quality and Maintainability
+- **No Quick Hacks**: Always solve bugs at their root cause. Avoid temporary hotfixes, surface-level workarounds, or UI-level filtering of bad data. Data must be sanitized at boundaries, and logic must be correct.
+- **Keep Files & Functions Small**: Break down large, complex hooks (like `useUpload.ts`) and files. Extract standalone business logic, network requests, and helper functions into separate utility modules or smaller hooks. Long functions must be refactored into smaller, well-scoped sub-functions.
+- **Minimize & Deduplicate**: Actively look to eliminate code duplication. Share common hooks, components, helper functions, and types rather than duplicating logic.
+- **Design for the Future**: Avoid tight coupling and brittle assumptions. Build modular, clean APIs that are easy to refactor, test, and expand as the application grows.
+
 ---
-*These rules are absolute. Any deviation will lead to performance degradation, data corruption, or browser crashes.*
+*These rules are absolute. Any deviation will lead to performance degradation, data corruption, browser crashes, or technical debt.*

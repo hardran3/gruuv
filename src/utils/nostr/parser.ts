@@ -31,7 +31,8 @@ export class ParserManager {
             const updated: Partial<NostrProfile> = {
               pubkey,
               npub: nip19.npubEncode(pubkey),
-              createdAt: created_at
+              createdAt: created_at,
+              lastFetched: Date.now()
             };
             updated.name = meta.name || meta.display_name || `npub1${pubkey.slice(0, 8)}`;
             if (meta.picture) updated.picture = meta.picture;
@@ -42,6 +43,8 @@ export class ParserManager {
 
             if (this.core.activeProfile && pubkey === this.core.activePubkey) {
               if (this.core.activeProfile.createdAt && created_at < this.core.activeProfile.createdAt) {
+                this.core.activeProfile = { ...this.core.activeProfile, lastFetched: Date.now() };
+                localStorage.setItem('gruuv_active_profile', JSON.stringify(this.core.activeProfile));
                 return;
               }
               this.core.activeProfile = { ...this.core.activeProfile, ...updated };

@@ -49,7 +49,11 @@ export class ClientManager {
             `user_data_${this.core.activePubkey.slice(0, 8)}`,
             {
               authors: [this.core.activePubkey],
-              kinds: [0, 10002, 10063, 30000],
+              kinds: [0, 10002, 10063]
+            },
+            {
+              authors: [this.core.activePubkey],
+              kinds: [30000],
               limit: 10
             }
           ];
@@ -94,7 +98,11 @@ export class ClientManager {
       `user_data_${this.core.activePubkey.slice(0, 8)}`,
       {
         authors: [this.core.activePubkey],
-        kinds: [0, 10002, 10063, 30000, 30004],
+        kinds: [0, 10002, 10063]
+      },
+      {
+        authors: [this.core.activePubkey],
+        kinds: [30000, 30004],
         limit: 10
       }
     ];
@@ -134,7 +142,11 @@ export class ClientManager {
       subId,
       {
         authors: pubkeys,
-        kinds: [0, 10002, 10063, 30000, 30004],
+        kinds: [0, 10002, 10063]
+      },
+      {
+        authors: pubkeys,
+        kinds: [30000, 30004],
         limit: pubkeys.length * 5
       }
     ];

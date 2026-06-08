@@ -1215,22 +1215,33 @@ export default function App() {
     return Array.from(pubkeys);
   }, [tracks, playlists, userProfile?.pubkey, globalFollows]);
 
-  // Fetch metadata for missing profiles only, checking requestedProfilesRef to avoid redundant requests
+  // Fetch metadata for missing or stale profiles only, checking requestedProfilesRef to avoid redundant requests
   useEffect(() => {
-    const missing = activeUsersPubkeys.filter(pk => !profiles[pk] && !requestedProfilesRef.current.has(pk));
-    if (missing.length > 0) {
-      missing.forEach(pk => requestedProfilesRef.current.add(pk));
-      nostrClient.fetchUserMetadata(missing);
+    const now = Date.now();
+    const staleTime = 4 * 60 * 60 * 1000; // 4 hours
+    const missingOrStale = activeUsersPubkeys.filter(pk => {
+      const profile = profiles[pk];
+      const isMissing = !profile;
+      const isStale = profile && (!profile.lastFetched || (now - profile.lastFetched > staleTime));
+      return (isMissing || isStale) && !requestedProfilesRef.current.has(pk);
+    });
+    if (missingOrStale.length > 0) {
+      missingOrStale.forEach(pk => requestedProfilesRef.current.add(pk));
+      nostrClient.fetchUserMetadata(missingOrStale);
     }
   }, [activeUsersPubkeys, profiles]);
 
-  // Periodic reset of requestedProfilesRef to allow retrying missing profiles
+  // Periodic reset of requestedProfilesRef to allow retrying missing or stale profiles
   useEffect(() => {
     const interval = setInterval(() => {
-      // Only clear if there are still missing profiles to avoid unnecessary network noise
-      const hasMissing = activeUsersPubkeys.some(pk => !profiles[pk]);
-      if (hasMissing) {
-        console.log('Resetting requested profiles cache to allow retry of missing metadata.');
+      const now = Date.now();
+      const staleTime = 4 * 60 * 60 * 1000;
+      const hasMissingOrStale = activeUsersPubkeys.some(pk => {
+        const profile = profiles[pk];
+        return !profile || !profile.lastFetched || (now - profile.lastFetched > staleTime);
+      });
+      if (hasMissingOrStale) {
+        console.log('Resetting requested profiles cache to allow retry of missing or stale metadata.');
         requestedProfilesRef.current.clear();
       }
     }, 5 * 60 * 1000); // 5 minutes

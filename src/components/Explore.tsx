@@ -505,7 +505,7 @@ const Explore = memo(function Explore({
           </div>
         </div>
 
-        <div className="bg-[#12121A] rounded-2xl border border-white/5 overflow-hidden shadow-2xl relative">
+        <div className="bg-[#12121A] rounded-2xl border border-white/5 shadow-2xl relative p-1">
           <TrackList tracks={drillDownTracks} currentTrack={currentTrack || null} isPlaying={!!isPlaying} preserveOrder={true} onTrackSelect={onTrackSelect || (() => {})} onPlayNext={onPlayNext || (() => {})} onAddToQueue={onAddToQueue} onLike={onLike || (() => {})} onZapClick={onZapClick || (() => {})} playlists={playlists} onAddTrackToPlaylist={onAddTrackToPlaylist || (() => {})} onCloneTrack={onCloneTrack} onCloneAlbum={onCloneAlbum} onCloneArtist={onCloneArtist} onEditTrack={onViewMetadata} onEditAlbum={onEditAlbum} onViewMetadata={onViewMetadata} onBroadcastTrack={onBroadcastTrack} onBroadcastAlbum={onBroadcastAlbum} onPlayAlbum={onPlayAlbum} userPubkey={userPubkey} audioSettings={audioSettings} onPinTrack={onPinTrack} musicalProfile={musicalProfile} showArtist={drillDownView.type === 'album'} showAlbum={drillDownView.type === 'artist'} showAlbumHeaders={drillDownView.type === 'artist'} libraryPresence={libraryPresence} />
         </div>
       </div>

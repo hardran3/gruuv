@@ -4,6 +4,8 @@ import { Track, Playlist, NostrProfile, PublishReport, UploadReport, MusicalProf
 import type { NostrBlossomManager } from './index';
 
 export class PublishManager {
+  private mirroredImages = new Set<string>();
+
   constructor(private core: NostrBlossomManager) {}
 
   public async publishMusicalProfile(profile: MusicalProfile): Promise<any> {
@@ -372,9 +374,15 @@ export class PublishManager {
       if (track.image && track.image.startsWith('http')) {
         const coverMatch = track.image.match(/([a-f0-9]{64})/i);
         if (coverMatch) {
-          const coverResults = await this.core.mirrorToAllBlossomServers(track.image, coverMatch[1], tempPrivKey);
-          coverResults.forEach(r => { r.message = `[cover] ${r.message || r.status}`; });
-          allMirrorResults.push(...coverResults);
+          const coverHash = coverMatch[1].toLowerCase();
+          if (!this.mirroredImages.has(coverHash)) {
+            const coverResults = await this.core.mirrorToAllBlossomServers(track.image, coverHash, tempPrivKey);
+            coverResults.forEach(r => { r.message = `[cover] ${r.message || r.status}`; });
+            allMirrorResults.push(...coverResults);
+            this.mirroredImages.add(coverHash);
+          } else {
+            console.log(`[Publish] Cover image ${coverHash} already mirrored in this session, skipping duplicate mirror.`);
+          }
         }
       }
     } catch (e) {
