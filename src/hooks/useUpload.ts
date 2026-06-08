@@ -191,30 +191,9 @@ export function useUpload({
                     companion: {
                       ...q.companion!,
                       file: mp3File,
-                      status: 'success',
+                      status: 'pending',
                       message: 'Already in library',
-                      progress: 100
-                    }
-                  } : q));
-                  return;
-                }
-
-                // Check Blossom servers (parallel HEAD checks)
-                const candidates = [...nostrClient.getAllBlossomServers()].sort(() => Math.random() - 0.5);
-                const results = await Promise.all(candidates.map(server => 
-                  verifyBlossomUrl(`${server.replace(/\/+$/, '')}/${sha256Hex}`)
-                ));
-                const exists = results.some(r => r === true);
-
-                if (exists) {
-                  setQueue(prev => prev.map(q => q.id === item.id ? {
-                    ...q,
-                    companion: {
-                      ...q.companion!,
-                      file: mp3File,
-                      status: 'success',
-                      message: 'Reused',
-                      progress: 100
+                      progress: 0
                     }
                   } : q));
                   return;
@@ -610,8 +589,8 @@ export function useUpload({
               if (idx !== -1) {
                 updated[idx] = { 
                   ...updated[idx], 
-                  status: 'success', 
-                  progress: 100, 
+                  status: 'pending', 
+                  progress: 0, 
                   message: 'Already in library',
                   resultTrack: existingTrack
                 };
@@ -637,46 +616,20 @@ export function useUpload({
             );
 
             if (metaMatch) {
-              // Health Check: Verify the network version is actually reachable
-              const isReachable = await verifyBlossomUrl(metaMatch.url);
-
-              if (isReachable) {
-                newMatches.set(item.id, metaMatch);
-                setQueue(prev => {
-                  const updated = [...prev];
-                  const idx = updated.findIndex(q => q.id === item.id);
-                  if (idx !== -1) {
-                    updated[idx] = { 
-                      ...updated[idx], 
-                      metadataMatch: metaMatch,
-                      message: `Existing ${localFormat.toUpperCase()} found`
-                    };
-                  }
-                  return updated;
-                });
-              }
+              newMatches.set(item.id, metaMatch);
+              setQueue(prev => {
+                const updated = [...prev];
+                const idx = updated.findIndex(q => q.id === item.id);
+                if (idx !== -1) {
+                  updated[idx] = { 
+                    ...updated[idx], 
+                    metadataMatch: metaMatch,
+                    message: `Existing ${localFormat.toUpperCase()} found`
+                  };
+                }
+                return updated;
+              });
             }
-          }
-
-          // 3. Check Blossom servers (parallel HEAD checks for hash)
-          const results = await Promise.all(candidates.map(server => 
-            verifyBlossomUrl(`${server.replace(/\/+$/, '')}/${sha256Hex}`)
-          ));
-          const exists = results.some(r => r === true);
-
-          if (exists) {
-            setQueue(prev => {
-              const updated = [...prev];
-              const idx = updated.findIndex(q => q.id === item.id);
-              if (idx !== -1) {
-                updated[idx] = { 
-                  ...updated[idx], 
-                  progress: 100, 
-                  message: 'Reused file'
-                };
-              }
-              return updated;
-            });
           }
         } catch (err) {
           console.warn('Duplicate pre-check failed for:', item.file.name, err);
@@ -937,47 +890,29 @@ export function useUpload({
               t => t.sha256 === sha256Hex && !t.deleted && t.pubkey === userProfile.pubkey
             );
 
-            if (existingTrack) {
-              updateItemMetadata(i, { 
-                status: 'success', 
-                progress: 100, 
-                message: 'Already in library',
-                resultTrack: existingTrack 
-              });
-              onUploadSuccess(existingTrack);
+            if (existingTrack && !item.coverUrl) {
               finalCoverUrl = (existingTrack.image && !existingTrack.image.startsWith('blob:') && !existingTrack.image.includes('1514525253161-7a46d19cd819')) 
                 ? existingTrack.image 
                 : '';
-            } else {
-              updateItemMetadata(i, { status: 'uploading', progress: 0 });
-              
-              let uploadReport: any;
-              let fileCdnUrl = '';
-              
-              const tryUpload = async (server: string) => {
-                const cleanUrl = server.replace(/\/+$/, '');
-                const fileUrl = `${cleanUrl}/${sha256Hex}`;
+            }
 
-                const alreadyExists = await verifyBlossomUrl(fileUrl);
-                if (alreadyExists) {
-                  return {
-                    url: fileUrl,
-                    server: cleanUrl,
-                    sha256: sha256Hex,
-                    reused: true
-                  };
+            updateItemMetadata(i, { status: 'uploading', progress: 0 });
+            
+            let uploadReport: any;
+            let fileCdnUrl = '';
+            
+            const tryUpload = async (server: string) => {
+              const cleanUrl = server.replace(/\/+$/, '');
+              const report = await nostrClient.uploadToBlossom(item.file, sha256Hex, (p) => {
+                updateItemMetadata(i, { progress: p });
+                if (taskId && onTaskUpdate) {
+                  const baseProgress = (i / queue.length) * 100;
+                  const stepProgress = (p / queue.length);
+                  onTaskUpdate(taskId, Math.round(baseProgress + stepProgress));
                 }
-
-                const report = await nostrClient.uploadToBlossom(item.file, sha256Hex, (p) => {
-                  updateItemMetadata(i, { progress: p });
-                  if (taskId && onTaskUpdate) {
-                    const baseProgress = (i / queue.length) * 100;
-                    const stepProgress = (p / queue.length);
-                    onTaskUpdate(taskId, Math.round(baseProgress + stepProgress));
-                  }
-                }, batchTempKey, server);
-                return { ...report, reused: false };
-              };
+              }, batchTempKey, server);
+              return { ...report, reused: false };
+            };
 
               let failedServer: string | null = null;
               if (currentMainBlossom) {
@@ -1032,14 +967,8 @@ export function useUpload({
                       const cleanMain = currentMainBlossom!.replace(/\/+$/, '');
                       const coverCheckUrl = `${cleanMain}/${artSha256}`;
 
-                      const coverExists = await verifyBlossomUrl(coverCheckUrl);
-
-                      if (coverExists) {
-                        finalCoverUrl = coverCheckUrl;
-                      } else {
-                        const coverReport = await nostrClient.uploadToBlossom(artFile, artSha256, undefined, batchTempKey, currentMainBlossom!);
-                        if (coverReport.url) finalCoverUrl = coverReport.url;
-                      }
+                      const coverReport = await nostrClient.uploadToBlossom(artFile, artSha256, undefined, batchTempKey, currentMainBlossom!);
+                      if (coverReport.url) finalCoverUrl = coverReport.url;
                       
                       processedCovers.set(item.coverUrl, finalCoverUrl);
                     }
@@ -1080,7 +1009,8 @@ export function useUpload({
                 discNumber: finalDiscNumber,
                 year: item.year,
                 mime: item.file.type,
-                format: item.file.name.includes('.') ? item.file.name.split('.').pop()?.toLowerCase() : item.file.type.split('/').pop()?.toLowerCase()
+                format: item.file.name.includes('.') ? item.file.name.split('.').pop()?.toLowerCase() : item.file.type.split('/').pop()?.toLowerCase(),
+                dTag: existingTrack?.dTag || item.metadataMatch?.dTag || `track-${Math.random().toString(36).substr(2, 9)}`
               };
 
               await saveUploadLog({
@@ -1111,7 +1041,6 @@ export function useUpload({
 
               updateItemMetadata(i, { status: 'success', resultTrack: finalTrack });
               onUploadSuccess(finalTrack);
-            }
           } else if (item.resultTrack && item.resultTrack.image) {
             finalCoverUrl = item.resultTrack.image;
           }
@@ -1146,53 +1075,23 @@ export function useUpload({
                 t => t.sha256 === sha256HexComp && !t.deleted && t.pubkey === userProfile.pubkey
               );
 
-              if (existingCompTrack) {
-                updateCompanionMetadata(i, { 
-                  status: 'success', 
-                  progress: 100, 
-                  message: 'Already in library'
-                });
-                onUploadSuccess(existingCompTrack);
-              } else {
-                updateCompanionMetadata(i, { status: 'uploading', progress: 0 });
-                
-                let compUploadReport: any;
-                let compCdnUrl = '';
+              updateCompanionMetadata(i, { status: 'uploading', progress: 0 });
+              
+              let compUploadReport: any;
+              let compCdnUrl = '';
 
-                const tryUploadComp = async (server: string) => {
-                  const cleanUrl = server.replace(/\/+$/, '');
-                  const fileUrl = `${cleanUrl}/${sha256HexComp}`;
-                  
-                  try {
-                    const checkRes = await fetch(fileUrl, { 
-                      method: 'HEAD',
-                      mode: 'cors',
-                      cache: 'no-store',
-                      credentials: 'omit',
-                      redirect: 'follow'
-                    });
-                    const isHtmlComp = (checkRes.headers.get('content-type') || '').includes('text/html');
-
-                    if (checkRes.ok && !isHtmlComp) {
-                      return {
-                        url: fileUrl,
-                        server: cleanUrl,
-                        sha256: sha256HexComp,
-                        reused: true
-                      };
-                    }
-                  } catch (_) {}
-
-                  const report = await nostrClient.uploadToBlossom(companionFile, sha256HexComp, (p) => {
-                    updateCompanionMetadata(i, { progress: p });
-                    if (taskId && onTaskUpdate) {
-                      const baseProgress = (i / queue.length) * 100;
-                      const stepProgress = (p / queue.length);
-                      onTaskUpdate(taskId, Math.round(baseProgress + stepProgress));
-                    }
-                  }, batchTempKey, server);
-                  return { ...report, reused: false };
-                };
+              const tryUploadComp = async (server: string) => {
+                const cleanUrl = server.replace(/\/+$/, '');
+                const report = await nostrClient.uploadToBlossom(companionFile, sha256HexComp, (p) => {
+                  updateCompanionMetadata(i, { progress: p });
+                  if (taskId && onTaskUpdate) {
+                    const baseProgress = (i / queue.length) * 100;
+                    const stepProgress = (p / queue.length);
+                    onTaskUpdate(taskId, Math.round(baseProgress + stepProgress));
+                  }
+                }, batchTempKey, server);
+                return { ...report, reused: false };
+              };
 
                 if (currentMainBlossom) {
                   try {
@@ -1244,7 +1143,8 @@ export function useUpload({
                   discNumber: finalDiscNumberComp,
                   year: item.year,
                   mime: companionFile.type,
-                  format: 'mp3'
+                  format: 'mp3',
+                  dTag: existingCompTrack?.dTag || `track-${Math.random().toString(36).substr(2, 9)}`
                 };
 
                 await saveUploadLog({
@@ -1274,7 +1174,6 @@ export function useUpload({
 
                 updateCompanionMetadata(i, { status: 'success' });
                 onUploadSuccess(finalTrackComp);
-              }
             } catch (errComp: any) {
               console.error('Companion upload failed', errComp);
               updateCompanionMetadata(i, { status: 'err', error: errComp?.message || 'Upload failed' });
