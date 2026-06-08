@@ -76,7 +76,16 @@ export function useNostrStore(
 
   const activeStations = useMemo(() => {
     const now = Math.floor(Date.now() / 1000);
-    return (Object.values(liveStations) as LiveRoom[]).filter(s => (now - s.lastUpdate) < 180);
+    return (Object.values(liveStations) as LiveRoom[]).filter(s => {
+      const isFresh = (now - s.lastUpdate) < 180;
+      const isPlaying = s.status === 'PLAYING';
+      const hasTrack = !!s.currentTrackId;
+      const hasQueue = s.queue && s.queue.length > 0;
+      // Stricter check: the track must actually be in the queue to be "active"
+      const trackInQueue = hasQueue && s.queue.some(t => (t.sha256 || t.id) === s.currentTrackId);
+      
+      return isFresh && isPlaying && hasTrack && trackInQueue;
+    });
   }, [liveStations]);
 
   const setTracks = useCallback((newTracks: Track[] | ((prev: Track[]) => Track[])) => {
@@ -346,6 +355,7 @@ export function useNostrStore(
               } 
             };
           });
+          scheduleBatchUpdate();
         },
         (pk, state, createdAt, roomId) => {
           unprocessedPubkeysRef.current.add(pk);
@@ -368,6 +378,7 @@ export function useNostrStore(
               } 
             };
           });
+          scheduleBatchUpdate();
         },
         (pk, msg) => {
           unprocessedPubkeysRef.current.add(pk);
