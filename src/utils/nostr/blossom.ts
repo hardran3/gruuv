@@ -27,26 +27,37 @@ export class BlossomManager {
     }
   }
 
-  public async getBlossomAuthHeader(
+  public async getBlossomAuthEventAndHeader(
     operation: 'upload' | 'mirror' | 'delete',
     sha256Hex?: string,
     targetServerUrl?: string,
     file?: { name: string; type: string; size: number },
     tempPrivKey?: string,
     method?: string,
-    fullUrl?: string
-  ): Promise<string> {
+    fullUrl?: string,
+    sourceUrl?: string
+  ): Promise<{ header: string; event: any }> {
     const timestamp = Math.floor(Date.now() / 1000);
     const expiration = timestamp + 3600;
     const cleanServerUrl = targetServerUrl?.replace(/\/+$/, '');
 
+    // For mirror operation, BUD-04 specifies that the action/verb (t tag) is 'upload'
+    const authAction = operation === 'mirror' ? 'upload' : operation;
+
     const tags: string[][] = [
-      ['t', operation],
+      ['t', authAction],
       ['expiration', String(expiration)]
     ];
 
     if (file) {
       tags.push(['size', String(file.size)]);
+      if (file.name) {
+        const sanitizedName = file.name.replace(/[\\/]/g, '_');
+        tags.push(['name', sanitizedName]);
+      }
+      if (file.type) {
+        tags.push(['type', file.type]);
+      }
     }
 
     if (sha256Hex) {
@@ -67,6 +78,10 @@ export class BlossomManager {
     }
     if (fullUrl) {
       tags.push(['u', fullUrl]);
+    }
+    if (operation === 'mirror' && sourceUrl) {
+      tags.push(['source', sourceUrl]);
+      tags.push(['url', sourceUrl]);
     }
 
     let contentStr = `Uploading ${sha256Hex || 'blob'}`;
@@ -90,30 +105,47 @@ export class BlossomManager {
       return btoa(binString);
     };
 
+    let signedAuthEvent: any = null;
+
     if (tempPrivKey) {
       const skBytes = hexToBytes(tempPrivKey);
-      const signedAuthEvent = finalizeEvent(authEvent, skBytes);
-      return `Nostr ${encodeEvent(signedAuthEvent)}`;
-    }
-
-    if (!this.core.activeProfile?.privkey && this.core.connectionSettings.useExtensionIfAvailable && (window as any).nostr) {
+      signedAuthEvent = finalizeEvent(authEvent, skBytes);
+    } else if (!this.core.activeProfile?.privkey && this.core.connectionSettings.useExtensionIfAvailable && (window as any).nostr) {
       try {
         const ext = (window as any).nostr;
         const pubkey = await ext.getPublicKey();
-        const signedAuthEvent = await ext.signEvent({ ...authEvent, pubkey });
-        return `Nostr ${encodeEvent(signedAuthEvent)}`;
+        signedAuthEvent = await ext.signEvent({ ...authEvent, pubkey });
       } catch (err) {
         console.warn('Extension signing for Blossom auth failed, trying local key...', err);
       }
     }
 
-    if (this.core.activeProfile?.privkey) {
+    if (!signedAuthEvent && this.core.activeProfile?.privkey) {
       const skBytes = hexToBytes(this.core.activeProfile.privkey);
-      const signedAuthEvent = finalizeEvent(authEvent, skBytes);
-      return `Nostr ${encodeEvent(signedAuthEvent)}`;
+      signedAuthEvent = finalizeEvent(authEvent, skBytes);
     }
 
-    throw new Error('A cryptographic signer is required for Blossom authentication.');
+    if (!signedAuthEvent) {
+      throw new Error('A cryptographic signer is required for Blossom authentication.');
+    }
+
+    return {
+      header: `Nostr ${encodeEvent(signedAuthEvent)}`,
+      event: signedAuthEvent
+    };
+  }
+
+  public async getBlossomAuthHeader(
+    operation: 'upload' | 'mirror' | 'delete',
+    sha256Hex?: string,
+    targetServerUrl?: string,
+    file?: { name: string; type: string; size: number },
+    tempPrivKey?: string,
+    method?: string,
+    fullUrl?: string
+  ): Promise<string> {
+    const res = await this.getBlossomAuthEventAndHeader(operation, sha256Hex, targetServerUrl, file, tempPrivKey, method, fullUrl);
+    return res.header;
   }
 
   public getAllBlossomServers(): string[] {
@@ -160,7 +192,8 @@ export class BlossomManager {
             file,
             {
               'Authorization': currentHeader,
-              'Content-Type': file.type || 'application/octet-stream'
+              'Content-Type': file.type || 'application/octet-stream',
+              'X-SHA-256': sha256Hex
             },
             onProgress
           );
@@ -226,24 +259,31 @@ export class BlossomManager {
     const mirrorUrl = `${cleanServerUrl}/mirror`;
 
     const performRequest = async (method: 'PUT' | 'POST', prefix: 'Nostr ' | 'Blossom ') => {
-      const authHeader = await this.getBlossomAuthHeader(
+      const { header: authHeader, event: authEvent } = await this.getBlossomAuthEventAndHeader(
         'mirror',
         sha256Hex,
         cleanServerUrl,
         size ? ({ size } as any) : undefined,
         tempPrivKey,
         method,
-        mirrorUrl
+        mirrorUrl,
+        sourceUrl
       );
       const header = authHeader.replace(/^Nostr /, prefix);
 
+      const headers: Record<string, string> = {
+        'Authorization': header,
+        'Content-Type': 'application/json'
+      };
+
+      if (sha256Hex) {
+        headers['X-SHA-256'] = sha256Hex;
+      }
+
       const response = await fetch(mirrorUrl, {
         method,
-        headers: {
-          'Authorization': header,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ url: sourceUrl }),
+        headers,
+        body: JSON.stringify({ url: sourceUrl, event: authEvent }),
         signal
       });
       
