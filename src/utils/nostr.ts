@@ -95,6 +95,15 @@ async function uploadWithXHR(
 
 export const DEFAULT_ALBUM_ART = `data:image/svg+xml,%3Csvg%20width%3D%22200%22%20height%3D%22200%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%2312121A%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%231A1A24%22%20stroke%3D%22%23333%22%20stroke-width%3D%220.5%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%228%22%20stroke%3D%22%23222%22%20stroke-width%3D%220.5%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%226%22%20stroke%3D%22%23222%22%20stroke-width%3D%220.5%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%224%22%20stroke%3D%22%23222%22%20stroke-width%3D%220.5%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%222.5%22%20fill%3D%22%23F97316%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%220.8%22%20fill%3D%22%2312121A%22%2F%3E%3C%2Fsvg%3E`;
 
+const sanitizeArtworkUrl = (url?: string): string => {
+  if (!url) return '';
+  const STALE_ART_ID = '1514525253161-7a46d19cd819';
+  if (url.includes(STALE_ART_ID) || url.startsWith('blob:')) {
+    return '';
+  }
+  return url;
+};
+
 class NostrBlossomManager {
   private wsClients: WebSocket[] = [];
   private onTrackCallback?: (track: Track) => void;
@@ -1240,7 +1249,7 @@ class NostrBlossomManager {
             format: mimeTag ? mimeTag[1].split('/').pop() : looksLikeAudio?.[1],
             pubkey: pubkey,
             sha256: hashTag ? hashTag[1] : undefined,
-            image: thumbTag ? thumbTag[1] : DEFAULT_ALBUM_ART,
+            image: sanitizeArtworkUrl(thumbTag ? thumbTag[1] : undefined),
             fallbackUrls: fallbackUrls.length > 0 ? fallbackUrls : undefined,
             source: 'nostr',
             createdAt: created_at,
@@ -1904,6 +1913,7 @@ class NostrBlossomManager {
 
     const track: Track = {
       ...trackData,
+      image: sanitizeArtworkUrl(trackData.image),
       id: eventId,
       dTag: dTag,
       eventKind: 36787,
@@ -2080,6 +2090,9 @@ class NostrBlossomManager {
     const timestamp = Math.floor(Date.now() / 1000);
     let signedEvent: any = null;
     const dTagValue = playlist.dTag || `playlist-${Math.random().toString(36).substr(2, 5)}`;
+    
+    // Silent Data Cleaner: Purge blob: and stale art before publishing
+    playlist.image = sanitizeArtworkUrl(playlist.image);
     
     // Build lookup maps for matching tracks
     const tracksMap = new Map<string, Track>();

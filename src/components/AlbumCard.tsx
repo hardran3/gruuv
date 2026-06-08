@@ -17,9 +17,9 @@ import {
   CheckCircle2,
   Tag
 } from 'lucide-react';
+import AlbumArt from './AlbumArt';
 import { Track } from '../types';
 import { AlbumGroup, normalizeFormat } from '../utils/grouping';
-import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 
 interface AlbumCardProps {
   album: AlbumGroup;
@@ -104,11 +104,10 @@ const AlbumCard = memo(function AlbumCard({
         }`}
         onClick={() => onOpen(album.name, album.artist, album.year)}
       >
-        <img 
-          src={album.image || DEFAULT_ALBUM_ART} 
+        <AlbumArt 
+          src={album.image} 
           alt={album.name}
           className={`w-full h-full object-cover transition-transform duration-700 ${isActive ? 'scale-105' : 'group-hover:scale-105'}`}
-          referrerPolicy="no-referrer"
         />
         
         {/* Overlay Actions */}

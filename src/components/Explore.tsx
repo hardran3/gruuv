@@ -20,11 +20,11 @@ import {
   Tag,
   Pause
 } from 'lucide-react';
+import AlbumArt from './AlbumArt';
 import { Track, Playlist, NostrProfile } from '../types';
 import TrackList from './TrackList';
 import ArtistCollage from './ArtistCollage';
 import { AlbumGroup, normalizeFormat, sortTracks, groupTracksByVersion } from '../utils/grouping';
-import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 import AlbumCard from './AlbumCard';
 
 interface ExploreProps {
@@ -394,7 +394,7 @@ const Explore = memo(function Explore({
     const title = drillDownView.value;
     const subtitle = drillDownView.type === 'album' ? 'Album Collection' : 'Artist Collection';
     const artistOfAlbum = drillDownView.type === 'album' ? drillDownTracks[0]?.artist : title;
-    const albumImage = drillDownView.type === 'album' ? (drillDownTracks[0]?.image || DEFAULT_ALBUM_ART) : null;
+    const albumImage = drillDownView.type === 'album' ? drillDownTracks[0]?.image : null;
     const albumYear = drillDownView.type === 'album' ? (drillDownTracks[0]?.year || drillDownView.year) : null;
     const bestVersion = drillDownView.type === 'album' ? drillDownTracks[0] : null;
 
@@ -414,7 +414,7 @@ const Explore = memo(function Explore({
 
           <div className="flex flex-col md:flex-row items-end gap-6">
             {drillDownView.type === 'album' ? (
-              <img src={albumImage!} className="w-32 h-32 md:w-48 md:h-48 rounded-2xl object-cover shadow-2xl border border-white/5" alt={title} />
+              <AlbumArt src={drillDownTracks[0]?.image} className="w-32 h-32 md:w-48 md:h-48 rounded-2xl object-cover shadow-2xl border border-white/5" alt={title} />
             ) : (
               <div className="w-32 h-32 md:w-48 md:h-48 rounded-full overflow-hidden border-2 border-white/5 shadow-2xl">
                 <ArtistCollage images={drillDownTracks.filter(t => t.image).map(t => t.image!)} artistName={title} className="w-full h-full object-cover" />
@@ -591,7 +591,7 @@ const Explore = memo(function Explore({
             {latestPlaylists.map((playlist) => (
               <div key={playlist.id} className="group p-4 bg-[#16161E] rounded-3xl border border-white/5 hover:border-orange-500/30 transition-all text-left space-y-4 cursor-pointer select-none shadow-xl" onClick={() => onSelectPlaylist(playlist)}>
                 <div className="aspect-square rounded-2xl bg-[#20202A] flex items-center justify-center border border-white/5 shadow-inner group-hover:scale-[1.03] transition-transform overflow-hidden relative">
-                  {playlist.image ? <img src={playlist.image} alt={playlist.title} className="w-full h-full object-cover" /> : <Layers className="w-12 h-12 text-zinc-600 group-hover:text-orange-500 transition-colors" />}
+                  {playlist.image ? <AlbumArt src={playlist.image} alt={playlist.title} className="w-full h-full object-cover" /> : <Layers className="w-12 h-12 text-zinc-600 group-hover:text-orange-500 transition-colors" />}
                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"><Play className="w-10 h-10 text-white fill-current" /></div>
                 </div>
                 <div className="space-y-1">

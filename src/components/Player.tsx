@@ -27,8 +27,8 @@ import {
   Tag,
   Radio
 } from 'lucide-react';
+import AlbumArt from './AlbumArt';
 import { Track, Playlist } from '../types';
-import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 
 interface PlayerProps {
   currentTrack: Track | null;
@@ -265,11 +265,10 @@ const Player = memo(function PlayerComponent({
         <div className="relative group w-10 h-10 sm:w-14 sm:h-14 rounded-lg bg-[#20202A] border border-white/5 flex-shrink-0 overflow-hidden shadow-lg">
           {currentTrack ? (
             <>
-              <img 
-                src={currentTrack.image || DEFAULT_ALBUM_ART} 
+              <AlbumArt 
+                src={currentTrack.image} 
                 alt={currentTrack.title}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                referrerPolicy="no-referrer"
               />
               <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity hidden sm:flex items-center justify-center">
                 <span className="text-[9px] font-mono text-white tracking-widest uppercase">

@@ -5,7 +5,7 @@
 
 import { Play, Pause, Trash2, X, EyeOff, GripVertical, Award, Save, MoreVertical, Tag, Radio } from 'lucide-react';
 import { Track } from '../types';
-import { DEFAULT_ALBUM_ART } from '../utils/nostr';
+import AlbumArt from './AlbumArt';
 import { Reorder, useDragControls } from 'motion/react';
 import React, { useState, useRef } from 'react';
 
@@ -89,11 +89,10 @@ function QueueItem({
           onClick={() => onTrackSelectByIndex(idx)}
           className="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer"
         >
-          <img
-            src={track.image || DEFAULT_ALBUM_ART}
+          <AlbumArt
+            src={track.image}
             alt={track.title}
             className="w-10 h-10 object-cover rounded border border-white/5 flex-shrink-0"
-            referrerPolicy="no-referrer"
           />
           
           <div className="truncate text-left flex-1 min-w-0">

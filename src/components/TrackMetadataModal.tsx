@@ -12,6 +12,7 @@ import {
 import { Track, NostrProfile } from '../types';
 import { nostrClient } from '../utils/nostr';
 import { findTrackMetadataVariants } from '../utils/grouping';
+import AlbumArt from './AlbumArt';
 
 interface TrackMetadataModalProps {
   track: Track;
@@ -204,11 +205,7 @@ export default function TrackMetadataModal({
                 {/* Visual Header */}
                 <div className="flex items-center gap-8">
                   <div className="w-32 h-32 rounded-3xl overflow-hidden border border-white/10 shadow-2xl shrink-0 group relative">
-                    {coverUrl ? (
-                      <img src={coverUrl} className="w-full h-full object-cover" alt="Cover" referrerPolicy="no-referrer" />
-                    ) : (
-                      <div className="w-full h-full bg-zinc-900 flex items-center justify-center"><Disc className="w-10 h-10 text-zinc-700" /></div>
-                    )}
+                    <AlbumArt src={coverUrl} className="w-full h-full object-cover" alt="Cover" />
                   </div>
                   <div className="flex-1 min-w-0 space-y-2">
                     <h3 className="text-2xl font-display font-black text-white truncate">{title || 'Untitled'}</h3>
@@ -238,22 +235,17 @@ export default function TrackMetadataModal({
                   <MetadataField label="Artist" value={artist} onChange={setArtist} isEditable={isCurrentlyEditable} icon={<User />} />
                   <MetadataField label="Album" value={album} onChange={setAlbum} isEditable={isCurrentlyEditable} icon={<Disc />} />
                   <MetadataField label="Album Artist" value={albumArtist} onChange={setAlbumArtist} isEditable={isCurrentlyEditable} icon={<User />} />
+                  <MetadataField label="Artwork URL" value={coverUrl} onChange={setCoverUrl} isEditable={isCurrentlyEditable} icon={<ImageIcon />} placeholder="https://..." />
                   <MetadataField label="Genre" value={genre} onChange={setGenre} isEditable={isCurrentlyEditable} icon={<Tag />} />
                   <MetadataField label="Release Year" value={year} onChange={setYear} isEditable={isCurrentlyEditable} icon={<Calendar />} />
-                  <MetadataField label="Track #" value={trackNumber} onChange={setTrackNumber} isEditable={isCurrentlyEditable} icon={<Hash />} placeholder="e.g. 01" />
-                  <MetadataField label="Disc #" value={discNumber} onChange={setDiscNumber} isEditable={isCurrentlyEditable} icon={<Hash />} placeholder="e.g. 1" />
+                  <div className="grid grid-cols-2 gap-4">
+                    <MetadataField label="Track #" value={trackNumber} onChange={setTrackNumber} isEditable={isCurrentlyEditable} icon={<Hash />} placeholder="e.g. 01" />
+                    <MetadataField label="Disc #" value={discNumber} onChange={setDiscNumber} isEditable={isCurrentlyEditable} icon={<Hash />} placeholder="e.g. 1" />
+                  </div>
                 </div>
 
                 {isCurrentlyEditable && (
                   <div className="space-y-4 pt-4">
-                    <div className="space-y-1.5">
-                      <label className="text-zinc-500 text-[10px] font-black uppercase tracking-widest ml-1">Cover Artwork URL</label>
-                      <input 
-                        type="url" value={coverUrl} onChange={e => setCoverUrl(e.target.value)}
-                        className="w-full bg-white/5 border border-white/5 rounded-2xl px-4 py-3 text-sm text-zinc-100 focus:ring-2 focus:ring-orange-500/50 outline-none transition-all"
-                        placeholder="https://..."
-                      />
-                    </div>
                     <button 
                       type="button" onClick={autoFillMetadata} disabled={isFetchingMetadata}
                       className="w-full py-3 bg-white/5 hover:bg-white/10 text-zinc-300 font-bold text-xs rounded-2xl transition-all border-none cursor-pointer flex items-center justify-center gap-2"
@@ -285,6 +277,7 @@ export default function TrackMetadataModal({
                     <div className="mt-6 space-y-4 animate-fade-in">
                       <AdvancedRow label="File SHA256" value={activeVariant.sha256} mono />
                       <AdvancedRow label="Primary Source" value={activeVariant.url} isLink />
+                      <AdvancedRow label="Artwork URL" value={activeVariant.image} isLink />
                       {activeVariant.fallbackUrls && activeVariant.fallbackUrls.length > 0 && (
                         <div className="space-y-2">
                           <p className="text-[9px] font-black text-zinc-600 uppercase tracking-widest ml-1">Fallback Sources</p>

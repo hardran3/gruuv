@@ -22,10 +22,11 @@ import {
   Star,
   Clock
 } from 'lucide-react';
+import AlbumArt from './AlbumArt';
 import { Track, Playlist, NostrProfile, AudioSettings, MusicalProfile } from '../types';
 import TrackList from './TrackList';
 import ArtistCollage from './ArtistCollage';
-import { nostrClient, DEFAULT_ALBUM_ART } from '../utils/nostr';
+import { nostrClient } from '../utils/nostr';
 import * as nip19 from 'nostr-tools/nip19';
 import { AlbumGroup, normalizeFormat, sortTracks } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
@@ -932,7 +933,7 @@ const LibraryView = memo(function LibraryView({
                             return tracks.find(t => t.id === id && !t.deleted);
                           })
                           .find(t => t?.image);
-                        const playlistImage = playlist.image || firstTrackWithImage?.image || DEFAULT_ALBUM_ART;
+                        const playlistImage = playlist.image || firstTrackWithImage?.image;
 
                         return (
                           <div
@@ -941,11 +942,10 @@ const LibraryView = memo(function LibraryView({
                             onClick={() => onSelectPlaylist(playlist)}
                           >
                             <div className="flex gap-4">
-                              <img 
+                              <AlbumArt 
                                 src={playlistImage} 
                                 alt={playlist.title}
                                 className="w-16 h-16 rounded-xl object-cover border border-white/5 shadow-lg group-hover:scale-[1.02] transition-transform"
-                                referrerPolicy="no-referrer"
                               />
                               <div className="flex-1 min-w-0 space-y-1.5">
                                 <h4 className="font-display font-bold text-white text-base group-hover:text-orange-400 transition-colors truncate">
@@ -1255,7 +1255,7 @@ const LibraryView = memo(function LibraryView({
                       return tracks.find(t => t.id === id && !t.deleted);
                     })
                     .find(t => t?.image);
-                  const playlistImage = playlist.image || firstTrackWithImage?.image || DEFAULT_ALBUM_ART;
+                  const playlistImage = playlist.image || firstTrackWithImage?.image;
 
                   return (
                     <div
@@ -1264,11 +1264,10 @@ const LibraryView = memo(function LibraryView({
                       onClick={() => onSelectPlaylist(playlist)}
                     >
                       <div className="flex gap-4">
-                        <img 
+                        <AlbumArt 
                           src={playlistImage} 
                           alt={playlist.title}
                           className="w-20 h-20 rounded-xl object-cover border border-white/5 shadow-lg group-hover:scale-[1.02] transition-transform"
-                          referrerPolicy="no-referrer"
                         />
                         <div className="flex-1 min-w-0 space-y-1.5">
                           <div className="flex items-start justify-between gap-2">

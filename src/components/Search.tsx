@@ -22,7 +22,7 @@ import {
   Pause
 } from 'lucide-react';
 import { Track, Playlist, NostrProfile, AudioSettings } from '../types';
-import { DEFAULT_ALBUM_ART } from '../utils/nostr';
+import AlbumArt from './AlbumArt';
 import TrackList from './TrackList';
 import ArtistCollage from './ArtistCollage';
 import { normalizeFormat, sortTracks, groupTracksByVersion } from '../utils/grouping';
@@ -233,7 +233,7 @@ const Search = memo(function Search({
     const title = drillDownView.value;
     const subtitle = drillDownView.type === 'album' ? 'Album Collection' : 'Artist Collection';
     const artistOfAlbum = drillDownView.type === 'album' ? drillDownTracks[0]?.artist : title;
-    const albumImage = drillDownView.type === 'album' ? (drillDownTracks[0]?.image || DEFAULT_ALBUM_ART) : null;
+    const albumImage = drillDownView.type === 'album' ? drillDownTracks[0]?.image : null;
     const albumYear = drillDownView.type === 'album' ? (drillDownTracks[0]?.year || drillDownView.year) : null;
     const bestVersion = drillDownView.type === 'album' ? drillDownTracks[0] : null;
 
@@ -246,7 +246,7 @@ const Search = memo(function Search({
           </div>
           <div className="flex flex-col md:flex-row items-end gap-6">
             {drillDownView.type === 'album' ? (
-              <img src={albumImage!} className="w-32 h-32 md:w-48 md:h-48 rounded-2xl object-cover shadow-2xl border border-white/5" alt={title} />
+              <AlbumArt src={albumImage || undefined} className="w-32 h-32 md:w-48 md:h-48 rounded-2xl object-cover shadow-2xl border border-white/5" alt={title} />
             ) : (
               <div className="w-32 h-32 md:w-48 md:h-48 rounded-full overflow-hidden border-2 border-white/5 shadow-2xl">
                 <ArtistCollage images={drillDownTracks.filter(t => t.image).map(t => t.image!)} artistName={title} className="w-full h-full object-cover" />
@@ -374,7 +374,7 @@ const Search = memo(function Search({
                 {searchFilteredPlaylists.map(playlist => (
                   <div key={playlist.id} className="group p-4 bg-[#16161E] rounded-3xl border border-white/5 hover:border-orange-500/30 transition-all flex items-center gap-5 cursor-pointer select-none shadow-xl" onClick={() => onSelectPlaylist(playlist)}>
                     <div className="w-20 h-20 rounded-xl bg-[#20202A] flex items-center justify-center border border-white/5 overflow-hidden shadow-lg">
-                      {playlist.image ? <img src={playlist.image} alt={playlist.title} className="w-full h-full object-cover" /> : <Layers className="w-10 h-10 text-zinc-600 group-hover:text-orange-500 transition-colors" />}
+                      {playlist.image ? <AlbumArt src={playlist.image} alt={playlist.title} className="w-full h-full object-cover" /> : <Layers className="w-10 h-10 text-zinc-600 group-hover:text-orange-500 transition-colors" />}
                     </div>
                     <div className="flex-1 min-w-0 space-y-1.5">
                       <div className="flex items-start justify-between gap-2">

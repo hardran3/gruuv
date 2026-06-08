@@ -14,7 +14,7 @@ import {
   ListFilter
 } from 'lucide-react';
 import { Track, NostrProfile, UserStatus } from '../types';
-import { DEFAULT_ALBUM_ART } from '../utils/nostr';
+import AlbumArt from './AlbumArt';
 import { groupTracksIntoAlbums, AlbumGroup } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
 
@@ -189,7 +189,7 @@ const SocialFeed = memo(function SocialFeed({
                     onClick={() => onJoinRoom?.(station)}
                   >
                     <div className="relative shrink-0">
-                      <img 
+                      <AlbumArt 
                         src={currentTrack?.image || profile?.picture || `https://api.dicebear.com/7.x/bottts/svg?seed=${station.host.slice(0, 8)}`}
                         className="w-12 h-12 rounded-xl object-cover border border-white/5 shadow-md"
                         alt={station.title}
@@ -265,8 +265,8 @@ const SocialFeed = memo(function SocialFeed({
                     onClick={() => track && onTrackSelect(track)}
                   >
                     <div className="relative shrink-0">
-                      <img
-                        src={track?.image || DEFAULT_ALBUM_ART}
+                      <AlbumArt
+                        src={track?.image}
                         alt={track?.title}
                         className="w-12 h-12 rounded-xl object-cover border border-white/5 shadow-md"
                       />
@@ -417,8 +417,8 @@ const SocialFeed = memo(function SocialFeed({
                         {(idx + 1).toString().padStart(2, '0')}
                     </div>
                     <div className="relative shrink-0">
-                      <img
-                        src={track.image || DEFAULT_ALBUM_ART}
+                      <AlbumArt
+                        src={track.image}
                         alt={track.title}
                         className="w-12 h-12 rounded-xl object-cover border border-white/5 shadow-md"
                       />

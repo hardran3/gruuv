@@ -8,8 +8,8 @@ import { Track, Playlist, AudioSettings } from '../types';
 import React, { useState, memo, useRef } from 'react';
 import * as nip19 from 'nostr-tools/nip19';
 import ShareModal from './ShareModal';
+import AlbumArt from './AlbumArt';
 import { groupTracksIntoAlbums, groupTracksByVersion, normalizeFormat, sortTracks } from '../utils/grouping';
-import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 
 interface TrackListProps {
   tracks: Track[];
@@ -217,10 +217,10 @@ const TrackList = memo(function TrackList({
                   ? 'relative z-50' 
                   : 'relative z-0'
               }`}>
-                <img 
-                  src={group.image || DEFAULT_ALBUM_ART} 
-                  className="w-24 h-24 md:w-32 md:h-32 rounded-xl object-cover shadow-2xl"
-                  alt={group.title}
+                <AlbumArt
+                 src={group.image}
+                 className="w-24 h-24 md:w-32 md:h-32 rounded-xl object-cover shadow-2xl"
+                 alt={group.title}
                 />
                 <div className="flex-1 space-y-1 pb-1">
                   <p className="text-[10px] font-black text-orange-500 uppercase tracking-[0.2em]">Album Collection</p>
@@ -429,7 +429,7 @@ const TrackList = memo(function TrackList({
 
                         <div className="flex items-center gap-2 md:gap-3 text-left truncate">
                           {!showAlbumHeaders && (
-                            <img src={track.image || DEFAULT_ALBUM_ART} className="w-9 h-9 md:w-10 md:h-10 rounded object-cover border border-white/5 shrink-0" alt="" referrerPolicy="no-referrer" />
+                            <AlbumArt src={track.image} className="w-9 h-9 md:w-10 md:h-10 rounded object-cover border border-white/5 shrink-0" />
                           )}
                           <div className="truncate">
                             <div className="flex items-center gap-2">

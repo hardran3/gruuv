@@ -36,7 +36,8 @@ import {
   AlertCircle,
   Clock
 } from 'lucide-react';
-import { nostrClient, bytesToHex, DEFAULT_ALBUM_ART } from '../utils/nostr';
+import { nostrClient, bytesToHex } from '../utils/nostr';
+import AlbumArt from './AlbumArt';
 import { Track, NostrProfile, PublishReport, UploadReport, UploadQueueItem, CompanionFile } from '../types';
 import { sha256 } from 'js-sha256';
 import { generateSecretKey } from 'nostr-tools/pure';
@@ -312,7 +313,7 @@ const UploadQueueItemRow = memo(function UploadQueueItemRow({
         <div className="flex items-center gap-3 w-full">
           <div className="w-10 h-10 rounded-lg bg-black/20 border border-white/5 overflow-hidden shrink-0 relative flex items-center justify-center">
             {item.coverUrl ? (
-              <img src={item.coverUrl} className="w-full h-full object-cover" alt="" />
+              <AlbumArt src={item.coverUrl} className="w-full h-full object-cover" />
             ) : (
               <Music className={`w-5 h-5 ${isSelected ? 'text-orange-400' : 'text-zinc-700'}`} />
             )}
@@ -1468,7 +1469,7 @@ const UploadTrack = memo(function UploadTrack({
         }
 
         const logId = `log-${item.id}-${Date.now()}`;
-        let finalCoverUrl = item.coverUrl || DEFAULT_ALBUM_ART;
+        let finalCoverUrl = item.coverUrl || '';
 
         try {
           // --- PRIMARY FILE BLOCK ---
@@ -1492,7 +1493,11 @@ const UploadTrack = memo(function UploadTrack({
                 resultTrack: existingTrack 
               });
               onUploadSuccess(existingTrack);
-              finalCoverUrl = existingTrack.image || finalCoverUrl;
+              // CORRECT: Use permanent artwork from the library or nothing.
+              // NEVER fallback to the temporary item.coverUrl (blob:).
+              finalCoverUrl = (existingTrack.image && !existingTrack.image.startsWith('blob:') && !existingTrack.image.includes('1514525253161-7a46d19cd819')) 
+                ? existingTrack.image 
+                : '';
             } else {
               // 2. Upload (Dynamic Failover)
               updateItemMetadata(i, { status: 'uploading', progress: 0 });
@@ -2014,10 +2019,9 @@ const UploadTrack = memo(function UploadTrack({
                   <div key={log.id} className="px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 group hover:bg-white/2 transition-colors">
                     <div className="flex items-center gap-4 flex-1">
                       <div className="relative">
-                        <img 
-                          src={log.trackData.image || DEFAULT_ALBUM_ART} 
+                        <AlbumArt 
+                          src={log.trackData.image} 
                           className="w-12 h-12 rounded-lg object-cover border border-white/5"
-                          alt=""
                         />
                         {log.status === 'success' ? (
                           <div className="absolute -right-1 -bottom-1 w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center text-white ring-2 ring-[#16161E]">
@@ -2308,7 +2312,7 @@ const UploadTrack = memo(function UploadTrack({
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-lg overflow-hidden bg-[#16161E] border border-white/5 shrink-0 flex items-center justify-center">
                         {group.coverUrl ? (
-                          <img src={group.coverUrl} className="w-full h-full object-cover" alt="Album Art" />
+                          <AlbumArt src={group.coverUrl} className="w-full h-full object-cover" alt="Album Art" />
                         ) : (
                           <Disc className="w-4 h-4 text-zinc-600" />
                         )}
@@ -2426,7 +2430,7 @@ const UploadTrack = memo(function UploadTrack({
                 <div className="w-full md:w-48 space-y-4">
                   <div className="aspect-square rounded-2xl bg-[#20202A] border border-white/5 overflow-hidden group relative shadow-2xl">
                     {selectedAlbumGroup.coverUrl ? (
-                      <img src={selectedAlbumGroup.coverUrl} className="w-full h-full object-cover" alt="" />
+                      <AlbumArt src={selectedAlbumGroup.coverUrl} className="w-full h-full object-cover" />
                     ) : (
                       <div className="w-full h-full flex flex-col items-center justify-center text-zinc-700">
                         <Disc className="w-16 h-16 animate-pulse" />
@@ -2511,7 +2515,7 @@ const UploadTrack = memo(function UploadTrack({
                 <div className="w-full md:w-48 space-y-4">
                   <div className="aspect-square rounded-2xl bg-[#20202A] border border-white/5 overflow-hidden group relative shadow-2xl">
                     {selectedItem.coverUrl ? (
-                      <img src={selectedItem.coverUrl} className="w-full h-full object-cover" alt="" />
+                      <AlbumArt src={selectedItem.coverUrl} className="w-full h-full object-cover" />
                     ) : (
                       <div className="w-full h-full flex flex-col items-center justify-center text-zinc-700">
                         <Disc className="w-16 h-16 animate-pulse" />

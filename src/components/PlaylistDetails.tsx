@@ -6,7 +6,7 @@
 import { memo } from 'react';
 import { Play, Layers, MessageSquare, ArrowLeft, Trash2, Heart, ExternalLink, Globe, Pencil, Star } from 'lucide-react';
 import { Track, Playlist, AudioSettings } from '../types';
-import { DEFAULT_ALBUM_ART } from '../utils/nostr';
+import AlbumArt from './AlbumArt';
 import TrackList from './TrackList';
 
 interface PlaylistDetailsProps {
@@ -139,21 +139,19 @@ const PlaylistDetails = memo(function PlaylistDetails({
         {/* Art representation stack */}
         <div className="w-32 h-32 md:w-40 md:h-40 bg-[#20202A] border border-white/5 rounded-xl shrink-0 flex items-center justify-center relative shadow-lg overflow-hidden group">
           {playlist.image ? (
-            <img 
+            <AlbumArt 
               src={playlist.image} 
               alt={playlist.title}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-              referrerPolicy="no-referrer"
             />
           ) : playlistTracks.length > 0 ? (
             <div className="grid grid-cols-2 grid-rows-2 w-full h-full">
               {playlistTracks.slice(0, 4).map((t, i) => (
-                <img 
+                <AlbumArt 
                   key={i}
-                  src={t.image || DEFAULT_ALBUM_ART}
+                  src={t.image}
                   alt={playlist.title}
                   className="w-full h-full object-cover border-[0.5px] border-zinc-900"
-                  referrerPolicy="no-referrer"
                 />
               ))}
             </div>
