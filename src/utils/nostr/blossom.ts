@@ -227,7 +227,7 @@ export class BlossomManager {
 
     const performRequest = async (method: 'PUT' | 'POST', prefix: 'Nostr ' | 'Blossom ') => {
       const authHeader = await this.getBlossomAuthHeader(
-        'upload',
+        'mirror',
         sha256Hex,
         cleanServerUrl,
         size ? ({ size } as any) : undefined,
@@ -298,49 +298,55 @@ export class BlossomManager {
       const cleanServer = server.replace(/\/+$/, '');
       const ensureProtocol = (u: string) => u.startsWith('http') ? u : `https://${u}`;
       
-      const controller = new AbortController();
-      const runMirror = async () => {
-        try {
-          const sourceUrlObj = new URL(ensureProtocol(sourceUrl));
-          const targetServerObj = new URL(ensureProtocol(cleanServer));
-          const sourceHost = sourceUrlObj.hostname.toLowerCase();
-          const targetHost = targetServerObj.hostname.toLowerCase();
-          
-          if (sourceHost === targetHost || sourceHost.endsWith('.' + targetHost) || targetHost.endsWith('.' + sourceHost)) {
-            return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
-          }
-        } catch (e) {
-          if (sourceUrl.toLowerCase().includes(cleanServer.toLowerCase().replace(/^https?:\/\//, ''))) {
-            return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
-          }
+      try {
+        const sourceUrlObj = new URL(ensureProtocol(sourceUrl));
+        const targetServerObj = new URL(ensureProtocol(cleanServer));
+        const sourceHost = sourceUrlObj.hostname.toLowerCase();
+        const targetHost = targetServerObj.hostname.toLowerCase();
+        
+        if (sourceHost === targetHost || sourceHost.endsWith('.' + targetHost) || targetHost.endsWith('.' + sourceHost)) {
+          return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
         }
-
-        try {
-          const headCheck = await fetch(`${cleanServer}/${sha256Hex}`, { 
-            method: 'HEAD',
-            signal: controller.signal 
-          });
-          if (headCheck.ok) {
-            return { server: cleanServer, status: 'skipped' as const, message: 'Already exists' };
-          }
-        } catch (_) {}
-
-        try {
-          await this.mirrorToBlossom(cleanServer, sourceUrl, sha256Hex, tempPrivKey, size, controller.signal);
-          return { server: cleanServer, status: 'ok' as const };
-        } catch (mirrorErr: any) {
-          return { server: cleanServer, status: 'failed' as const, message: mirrorErr?.message || String(mirrorErr) };
+      } catch (e) {
+        if (sourceUrl.toLowerCase().includes(cleanServer.toLowerCase().replace(/^https?:\/\//, ''))) {
+          return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
         }
-      };
+      }
 
-      // Wrap mirroring check in a 3.5s timeout. If timeout is hit, abort the fetch and return a failed status.
-      return withTimeout(runMirror(), 3500, { server: cleanServer, status: 'failed' as const, message: 'Timeout' })
-        .then(res => {
-          if (res.status === 'failed' && res.message === 'Timeout') {
-            controller.abort();
-          }
-          return res;
+      // Step 1: Run HEAD check with a fast 3.5s timeout abort controller.
+      const headController = new AbortController();
+      let headTimeout = setTimeout(() => headController.abort(), 3500);
+      try {
+        const headCheck = await fetch(`${cleanServer}/${sha256Hex}`, { 
+          method: 'HEAD',
+          signal: headController.signal 
         });
+        clearTimeout(headTimeout);
+        if (headCheck.ok) {
+          return { server: cleanServer, status: 'skipped' as const, message: 'Already exists' };
+        }
+      } catch (e: any) {
+        clearTimeout(headTimeout);
+        if (e.name === 'AbortError') {
+          return { server: cleanServer, status: 'failed' as const, message: 'HEAD check timeout' };
+        }
+        return { server: cleanServer, status: 'failed' as const, message: `HEAD check connection failed: ${e?.message || e}` };
+      }
+
+      // Step 2: Run mirror request with a generous 25s timeout abort controller to allow large files to download.
+      const mirrorController = new AbortController();
+      let mirrorTimeout = setTimeout(() => mirrorController.abort(), 25000);
+      try {
+        await this.mirrorToBlossom(cleanServer, sourceUrl, sha256Hex, tempPrivKey, size, mirrorController.signal);
+        clearTimeout(mirrorTimeout);
+        return { server: cleanServer, status: 'ok' as const };
+      } catch (mirrorErr: any) {
+        clearTimeout(mirrorTimeout);
+        if (mirrorErr.name === 'AbortError') {
+          return { server: cleanServer, status: 'failed' as const, message: 'Mirror request timeout' };
+        }
+        return { server: cleanServer, status: 'failed' as const, message: mirrorErr?.message || String(mirrorErr) };
+      }
     });
 
     return await Promise.all(mirrorPromises);
