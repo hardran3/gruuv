@@ -193,12 +193,8 @@ const Search = memo(function Search({
         return (t.artist || '').toLowerCase().trim() === query || (t.albumArtist || '').toLowerCase().trim() === query;
       });
       const result = [...albumTracks, ...featuredTracks];
-      const seenIds = new Set<string>();
-      return result.filter(t => {
-        if (seenIds.has(t.id)) return false;
-        seenIds.add(t.id);
-        return true;
-      }).sort((a, b) => (b.year || '').localeCompare(a.year || '') || (a.album || '').localeCompare(b.album || '') || sortTracks(a, b));
+      return groupTracksByVersion(result, audioSettings, userPubkey).map(tg => tg.bestVersion)
+        .sort((a, b) => (b.year || '').localeCompare(a.year || '') || (a.album || '').localeCompare(b.album || '') || sortTracks(a, b));
     }
     if (currentAlbumGroup) {
       const activeVersionId = selectedVersion;

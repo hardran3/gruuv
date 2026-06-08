@@ -249,7 +249,9 @@ const TrackList = memo(function TrackList({
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onCloneArtist(tracks.filter(t => t.artist === group.artist), group.artist);
+                                  const artistTracks = tracks.filter(t => t.artist === group.artist);
+                                  const deduped = groupTracksByVersion(artistTracks, audioSettings, userPubkey).map(tg => tg.bestVersion);
+                                  onCloneArtist(deduped, group.artist);
                                   setActiveAlbumMenuId(null);
                                 }}
                                 className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-none bg-transparent"

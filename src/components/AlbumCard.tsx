@@ -113,7 +113,7 @@ const AlbumCard = memo(function AlbumCard({
         {/* Overlay Actions */}
         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center gap-3">
           <button 
-            onClick={(e) => { e.stopPropagation(); onPlay(album.tracks); }}
+            onClick={(e) => { e.stopPropagation(); onPlay(album.bestTracks); }}
             className="w-12 h-12 rounded-2xl bg-orange-500 text-white flex items-center justify-center shadow-lg hover:scale-110 hover:bg-orange-400 active:scale-95 transition-all border-none cursor-pointer"
             title="Play Album"
           >
@@ -170,7 +170,7 @@ const AlbumCard = memo(function AlbumCard({
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      onPlay(album.tracks);
+                      onPlay(album.bestTracks);
                       setIsMenuOpen(false);
                     }}
                     className="w-full px-3 py-2 text-xs text-orange-400 hover:bg-orange-500/10 flex items-center gap-2 transition-colors cursor-pointer border-none bg-transparent font-bold"
@@ -181,7 +181,7 @@ const AlbumCard = memo(function AlbumCard({
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      onQueue(album.tracks);
+                      onQueue(album.bestTracks);
                       setIsMenuOpen(false);
                     }}
                     className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-none bg-transparent"
@@ -194,7 +194,7 @@ const AlbumCard = memo(function AlbumCard({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        onCloneArtist(album.tracks, album.artist);
+                        onCloneArtist(album.bestTracks, album.artist);
                         setIsMenuOpen(false);
                       }}
                       className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-none bg-transparent"
@@ -208,7 +208,7 @@ const AlbumCard = memo(function AlbumCard({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        onClone(album.tracks, album.name, album.artist);
+                        onClone(album.bestTracks, album.name, album.artist);
                         setIsMenuOpen(false);
                       }}
                       className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-none bg-transparent"

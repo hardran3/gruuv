@@ -1142,7 +1142,8 @@ const LibraryView = memo(function LibraryView({
                             onClick={(e) => {
                               e.stopPropagation();
                               const artistTracks = tracks.filter(t => t.artist === artist.name);
-                              onPlayAlbum?.(artistTracks);
+                              const deduped = groupTracksByVersion(artistTracks, audioSettings, userPubkey).map(tg => tg.bestVersion);
+                              onPlayAlbum?.(deduped);
                             }}
                             className="p-1 rounded-lg text-orange-500 hover:bg-orange-500/10 transition-all cursor-pointer"
                             title="Play Now"
@@ -1153,7 +1154,8 @@ const LibraryView = memo(function LibraryView({
                             onClick={(e) => {
                               e.stopPropagation();
                               const artistTracks = tracks.filter(t => t.artist === artist.name);
-                              onAddToQueue(artistTracks);
+                              const deduped = groupTracksByVersion(artistTracks, audioSettings, userPubkey).map(tg => tg.bestVersion);
+                              onAddToQueue(deduped);
                             }}
                             className="p-1 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
                             title="Add to Queue"
@@ -1178,7 +1180,8 @@ const LibraryView = memo(function LibraryView({
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       const artistTracks = tracks.filter(t => t.artist === artist.name);
-                                      onCloneArtist(artistTracks, artist.name);
+                                      const deduped = groupTracksByVersion(artistTracks, audioSettings, userPubkey).map(tg => tg.bestVersion);
+                                      onCloneArtist(deduped, artist.name);
                                       setActiveArtistMenu(null);
                                     }}
                                     className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
