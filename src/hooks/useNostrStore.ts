@@ -16,10 +16,11 @@ import {
   CACHE_VERSION, 
   clearMetadataCache 
 } from '../utils/db';
-import { 
-  groupTracksIntoAlbums, 
-  mergeTrackBatches, 
-  mergePlaylistBatches 
+import {
+  groupTracksIntoAlbums,
+  mergeTrackBatches,
+  mergePlaylistBatches,
+  groupTracksByVersion
 } from '../utils/grouping';
 
 export function useNostrStore(
@@ -302,6 +303,14 @@ export function useNostrStore(
       if (currentTracks.length > 0) {
         const sorted = currentTracks.sort((a, b) => b.createdAt - a.createdAt);
         setTracks(sorted);
+        
+        // Initialize albums and top tracks from cache
+        const initialAlbums = groupTracksIntoAlbums(sorted, connectionSettings.audioSettings, activePubkey);
+        setAlbums(initialAlbums);
+        
+        const trackGroups = groupTracksByVersion(sorted, connectionSettings.audioSettings, activePubkey);
+        setTopTracks(trackGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
+
         const maxTs = Math.max(...sorted.map(t => t.createdAt));
         if (maxTs > 0) nostrClient.setLastKnownTimestamp(maxTs);
       }
@@ -450,6 +459,18 @@ export function useNostrStore(
       });
     }
   }, [userProfile]);
+
+  // Inject local musical profile into global record immediately
+  useEffect(() => {
+    if (userProfile?.pubkey && musicalProfile) {
+      setMusicalProfiles(prev => {
+        if (!prev[userProfile.pubkey]) {
+          return { ...prev, [userProfile.pubkey]: musicalProfile };
+        }
+        return prev;
+      });
+    }
+  }, [userProfile?.pubkey, musicalProfile]);
 
   // Global Profile Harvester
   useEffect(() => {

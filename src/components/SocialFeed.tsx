@@ -83,7 +83,7 @@ const SocialFeed = memo(function SocialFeed({
   onJoinRoom
 }: SocialFeedProps) {
   const trackCounts = useMemo(() => {
-    if (!isActive || tracks.length === 0) return {};
+    if (tracks.length === 0) return {};
 
     const counts: Record<string, number> = {};
     tracks.forEach(t => {

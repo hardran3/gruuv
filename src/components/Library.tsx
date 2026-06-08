@@ -207,7 +207,7 @@ const LibraryView = memo(function LibraryView({
   };
 
   const libraryTracks = useMemo(() => {
-    if (!isActive || tracks.length === 0) return [];
+    if (tracks.length === 0) return [];
     const pubkey = activeUserPubkey || userProfile?.pubkey;
     
     let targetPubkeys: string[] = [];
@@ -225,7 +225,7 @@ const LibraryView = memo(function LibraryView({
     return targetPubkeys.length > 0
       ? tracks.filter(t => !t.deleted && (targetSet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.some(pk => targetSet.has(pk)))))
       : [];
-  }, [tracks, activeUserPubkey, userProfile?.pubkey, libraryMode, communityPubkeys, isActive]);
+  }, [tracks, activeUserPubkey, userProfile?.pubkey, libraryMode, communityPubkeys]);
 
   const libraryStats = useMemo(() => {
     const pubkey = activeUserPubkey || userProfile?.pubkey;
@@ -251,7 +251,7 @@ const LibraryView = memo(function LibraryView({
   }, [tracks, albums, activeUserPubkey, userProfile?.pubkey]);
 
   const recentUserAlbums = useMemo(() => {
-    if (!isActive || albums.length === 0) return [];
+    if (albums.length === 0) return [];
     const pubkey = activeUserPubkey || userProfile?.pubkey;
     if (!pubkey) return [];
 
@@ -264,7 +264,7 @@ const LibraryView = memo(function LibraryView({
     return userAlbums
       .sort((a, b) => (b.pubkeyLastUpdated[pubkey] || 0) - (a.pubkeyLastUpdated[pubkey] || 0))
       .slice(0, 5);
-  }, [albums, activeUserPubkey, userProfile?.pubkey, isActive]);
+  }, [albums, activeUserPubkey, userProfile?.pubkey]);
 
   const observerRef = useRef<IntersectionObserver | null>(null);
   const sentinelRef = useCallback((node: HTMLDivElement | null) => {

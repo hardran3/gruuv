@@ -155,7 +155,7 @@ const Explore = memo(function Explore({
   }, []);
 
   const nowPlayingAlbums = useMemo(() => {
-    if (!isActive || albums.length === 0 || !statusHistory.length) return [];
+    if (albums.length === 0 || !statusHistory.length) return [];
     const activeTrackLinks = new Set<string>();
     const albumToLatestStatus = new Map<string, number>();
     statusHistory.forEach(status => {
@@ -188,10 +188,10 @@ const Explore = memo(function Explore({
     return activeAlbums
       .sort((a, b) => (albumToLatestStatus.get(b.id) || 0) - (albumToLatestStatus.get(a.id) || 0))
       .slice(0, cols);
-  }, [albums, statusHistory, cols, isActive]);
+  }, [albums, statusHistory, cols]);
 
   const recentArtists = useMemo(() => {
-    if (!isActive || albums.length === 0) return [];
+    if (albums.length === 0) return [];
     const artistMap = new Map<string, { name: string; image: string; latest: number; count: number; images: string[] }>();
     albums.forEach(album => {
       const existing = artistMap.get(album.artist);
@@ -211,20 +211,20 @@ const Explore = memo(function Explore({
     });
     const artistRows = cols <= 3 ? 3 : 2;
     return Array.from(artistMap.values()).sort((a, b) => b.latest - a.latest).slice(0, cols * artistRows); 
-  }, [albums, cols, isActive]);
+  }, [albums, cols]);
 
   const recentAlbums = useMemo(() => {
-    if (!isActive || albums.length === 0) return [];
+    if (albums.length === 0) return [];
     return [...albums].sort((a, b) => b.lastUpdated - a.lastUpdated).slice(0, visibleRecentCount); 
-  }, [albums, visibleRecentCount, isActive]);
+  }, [albums, visibleRecentCount]);
 
   const latestPlaylists = useMemo(() => {
-    if (!isActive || playlists.length === 0) return [];
+    if (playlists.length === 0) return [];
     return [...playlists].sort((a, b) => b.createdAt - a.createdAt).slice(0, cols); 
-  }, [playlists, cols, isActive]);
+  }, [playlists, cols]);
 
   const pinnedArtists = useMemo(() => {
-    if (!isActive || !Object.keys(musicalProfiles).length) return [];
+    if (!Object.keys(musicalProfiles).length) return [];
 
     const artistSet = new Set<string>();
     const userToArtists = new Map<string, string[]>();
@@ -277,10 +277,10 @@ const Explore = memo(function Explore({
     return Array.from(artistMap.values())
       .sort(() => Math.random() - 0.5) // Randomize
       .slice(0, cols * 2);
-  }, [musicalProfiles, tracks, albums, cols, isActive]);
+  }, [musicalProfiles, tracks, albums, cols]);
 
   const pinnedAlbums = useMemo(() => {
-    if (!isActive || !Object.keys(musicalProfiles).length) return [];
+    if (!Object.keys(musicalProfiles).length) return [];
 
     const albumKeys = new Set<string>(); // "artist:title"
     const userToAlbums = new Map<string, string[]>();
@@ -318,7 +318,7 @@ const Explore = memo(function Explore({
     return resolvedAlbums
       .sort(() => Math.random() - 0.5) // Randomize
       .slice(0, cols * 2);
-  }, [musicalProfiles, tracks, albums, cols, isActive]);
+  }, [musicalProfiles, tracks, albums, cols]);
 
   const currentAlbumGroup = useMemo(() => {
     if (!drillDownView || drillDownView.type !== 'album') return null;
