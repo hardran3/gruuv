@@ -45,7 +45,6 @@ interface PlayerProps {
   onToggleRepeat: () => void;
   shuffleMode: boolean;
   onToggleShuffle: () => void;
-  onToggleVisualizer?: () => void;
   onShowQueue: () => void;
   onLike: (trackId: string) => void;
   playlists: Playlist[];
@@ -75,7 +74,6 @@ const Player = memo(function PlayerComponent({
   onToggleRepeat,
   shuffleMode,
   onToggleShuffle,
-  onToggleVisualizer,
   onShowQueue,
   onLike,
   playlists,
@@ -512,16 +510,6 @@ const Player = memo(function PlayerComponent({
             </div>
           )}
         </div>
-
-        {onToggleVisualizer && currentTrack && (
-          <button
-            onClick={onToggleVisualizer}
-            className="text-zinc-450 hover:text-white p-1.5 rounded hover:bg-[#20202A] hidden sm:inline"
-            title="Launch Visualizer"
-          >
-            <Activity className="w-4 h-4" />
-          </button>
-        )}
 
         {currentTrack && (
           <a 

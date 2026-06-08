@@ -25,13 +25,11 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
   const [authorityMode, setAuthorityMode] = useState<AuthorityMode>('local');
   const [isLive, setIsLive] = useState(false);
 
-  // Refs for audio elements and Web Audio
+  // Refs for audio elements and preloading
   const audioRef = useRef<HTMLAudioElement>(new Audio());
   const preloadAudioRef = useRef<HTMLAudioElement>(new Audio());
   const blobUrlCacheRef = useRef<string | null>(null);
   const hasPreBufferedRef = useRef<boolean>(false);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const analyzerNodeRef = useRef<AnalyserNode | null>(null);
 
   // Status broadcast refs
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -40,79 +38,14 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
   const lastPublishedSeekCountRef = useRef<number>(0);
   const hasStartedPlaybackRef = useRef<boolean>(false);
 
-  // Initialize audio settings
-  useEffect(() => {
-    audioRef.current.crossOrigin = 'anonymous';
-    audioRef.current.autoplay = false; // STOPS browser from playing on src change
-    preloadAudioRef.current.crossOrigin = 'anonymous';
-    preloadAudioRef.current.autoplay = false;
-
-    const handleAudioError = (e: any) => {
-      const audio = audioRef.current;
-      if (audio && audio.error?.code === 4 && audio.crossOrigin === 'anonymous') {
-        console.warn('[Playback] CORS error detected. Retrying without visualizer support...');
-        const currentSrc = audio.src;
-        const currentTime = audio.currentTime;
-        audio.crossOrigin = null; 
-        audio.src = currentSrc;
-        audio.load();
-        audio.currentTime = currentTime;
-        audio.play().catch(_ => {});
-      }
-    };
-
-    const currentAudio = audioRef.current;
-    currentAudio.addEventListener('error', handleAudioError);
-
-    return () => {
-      currentAudio.removeEventListener('error', handleAudioError);
-      currentAudio.pause();
-      if (blobUrlCacheRef.current) {
-        URL.revokeObjectURL(blobUrlCacheRef.current);
-      }
-      preloadAudioRef.current.pause();
-      preloadAudioRef.current.src = '';
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
-      }
-    };
-  }, []);
-
-  // Update volume and mute states
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.volume = isMuted ? 0 : volume;
-    }
-  }, [volume, isMuted]);
-
-  // Sync MediaSession playback state
-  useEffect(() => {
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-    }
-  }, [isPlaying]);
-
-  // Handle Visibility Change for AudioContext stability
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      const isHidden = document.visibilityState === 'hidden';
-      const ctx = audioContextRef.current;
-      if (ctx && !isHidden && isPlaying) {
-        ctx.resume();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlaying]);
+  // --- Callbacks (Defined first to avoid ReferenceErrors in Effects) ---
 
   const loadTrackSource = useCallback(async (track: Track) => {
     if (!audioRef.current) return;
-
     if (blobUrlCacheRef.current) {
       URL.revokeObjectURL(blobUrlCacheRef.current);
       blobUrlCacheRef.current = null;
     }
-
     try {
       audioRef.current.src = track.url;
     } catch (e) {
@@ -120,6 +53,16 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       audioRef.current.src = track.url;
     }
   }, []);
+
+  const loadAndPlayIndex = useCallback(async (index: number) => {
+    if (!audioRef.current || index < 0 || index >= queue.length) return;
+    const track = queue[index];
+    await loadTrackSource(track);
+    try {
+      await audioRef.current.play();
+      setIsPlaying(true);
+    } catch (_) {}
+  }, [queue, loadTrackSource]);
 
   const getNextTrackIndex = useCallback(() => {
     if (queue.length === 0) return -1;
@@ -152,16 +95,6 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     }
   }, [queue, currentIndex, getNextTrackIndex]);
 
-  const loadAndPlayIndex = useCallback(async (index: number) => {
-    if (!audioRef.current || index < 0 || index >= queue.length) return;
-    const track = queue[index];
-    await loadTrackSource(track);
-    try {
-      await audioRef.current.play();
-      setIsPlaying(true);
-    } catch (_) {}
-  }, [queue, loadTrackSource]);
-
   const skipNext = useCallback(() => {
     if (authorityMode === 'guest') return;
     if (queue.length === 0) return;
@@ -174,10 +107,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       loadAndPlayIndex(nextIndex);
     } else {
       setIsPlaying(false);
-      // Automatically end live session if we reach the end of the playlist
-      if (isLive) {
-        setIsLive(false);
-      }
+      if (isLive) setIsLive(false);
     }
   }, [queue, getNextTrackIndex, loadAndPlayIndex, authorityMode, isLive, setIsLive]);
 
@@ -270,207 +200,6 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     }
   }, [authorityMode]);
 
-  // Live Room: Publish Queue (Playlist) when changed
-  useEffect(() => {
-    if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey) return;
-    const roomId = userProfile.pubkey;
-    nostrClient.publishStationPlaylist(queue, `${userProfile.name}'s Station`, roomId);
-  }, [isLive, authorityMode, userProfile?.pubkey, queue, userProfile?.name]);
-
-  // Live Room: Immediate Broadcast & Heartbeat for Playback State
-  useEffect(() => {
-    if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey) return;
-    const roomId = userProfile.pubkey;
-
-    const broadcastState = () => {
-      if (audioRef.current) {
-        nostrClient.publishPlaybackState(
-          currentTrack,
-          audioRef.current.currentTime,
-          isPlaying ? 'PLAYING' : 'PAUSED',
-          roomId
-        );
-      }
-    };
-
-    // Immediate broadcast on state change
-    broadcastState();
-
-    // 30-second heartbeat using current state
-    const interval = setInterval(broadcastState, 30000);
-    return () => clearInterval(interval);
-  }, [isLive, authorityMode, userProfile?.pubkey, currentTrack, isPlaying]);
-
-  useEffect(() => {
-    if (!isLive && isLive !== undefined && authorityMode === 'local' && userProfile?.pubkey) {
-       // Optional: Notify network that we are no longer live? 
-       // For now, let the 180s rule handle it.
-    }
-  }, [isLive]);
-
-  // NIP-38 Status Broadcasting
-  useEffect(() => {
-    if (authorityMode === 'guest' || !userProfile?.pubkey || !audioRef.current) return;
-
-    const statusKey = `${isPlaying}-${currentTrack?.id || 'none'}-${playbackSessionId}`;
-    const currentDuration = audioRef.current.duration > 0 ? audioRef.current.duration : (currentTrack?.duration || 0);
-    const durationSignificantChange = Math.abs(currentDuration - lastPublishedDurationRef.current) > 1;
-    const seekOccurred = seekCount !== lastPublishedSeekCountRef.current;
-
-    if (lastPublishedStatusRef.current === statusKey && !durationSignificantChange && !seekOccurred) return;
-
-    if (statusTimerRef.current) {
-      clearTimeout(statusTimerRef.current);
-      statusTimerRef.current = null;
-    }
-
-    const capturedIsPlaying = isPlaying;
-    const capturedTrack = currentTrack;
-    const capturedDuration = currentDuration;
-    const capturedSeekCount = seekCount;
-    const capturedAudio = audioRef.current;
-
-    statusTimerRef.current = setTimeout(() => {
-      statusTimerRef.current = null;
-      if (capturedIsPlaying && capturedTrack) {
-        hasStartedPlaybackRef.current = true;
-        lastPublishedStatusRef.current = statusKey;
-        lastPublishedDurationRef.current = capturedDuration;
-        lastPublishedSeekCountRef.current = capturedSeekCount;
-
-        const now = Math.floor(Date.now() / 1000);
-        const safeDuration = capturedDuration > 0 ? capturedDuration : 240;
-        const remaining = Math.max(0, safeDuration - capturedAudio.currentTime);
-        const expiration = now + Math.round(remaining) + 300;
-        
-        nostrClient.publishUserStatus(capturedTrack, expiration);
-      } else if (hasStartedPlaybackRef.current) {
-        lastPublishedStatusRef.current = statusKey;
-        lastPublishedDurationRef.current = 0;
-        lastPublishedSeekCountRef.current = capturedSeekCount;
-        nostrClient.publishUserStatus(null);
-      }
-    }, 2000);
-
-    return () => {
-      if (statusTimerRef.current) {
-        clearTimeout(statusTimerRef.current);
-      }
-    };
-  }, [isPlaying, currentTrack, userProfile?.pubkey, seekCount, playbackSessionId, audioDuration, authorityMode]);
-
-  // Audio element event listeners (Visualizer & Progress)
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const onPlay = () => {
-      if (authorityMode === 'guest' && !isPlaying) {
-        // If we are a guest and shouldn't be playing, force pause
-        // (Prevents rogue autoplay resumes)
-        audio.pause();
-        return;
-      }
-      setIsPlaying(true);
-      setPlaybackSessionId(s => s + 1);
-      try {
-        if (!audioContextRef.current) {
-          audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-          const source = audioContextRef.current.createMediaElementSource(audio);
-          const analyzer = audioContextRef.current.createAnalyser();
-          analyzer.fftSize = 256;
-          source.connect(analyzer);
-          analyzer.connect(audioContextRef.current.destination);
-          analyzerNodeRef.current = analyzer;
-        }
-        if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
-          audioContextRef.current.resume();
-        }
-      } catch (e) {
-        console.warn('[Playback] Visualizer failed (CORS):', e);
-        analyzerNodeRef.current = null;
-      }
-    };
-
-    const onPause = () => {
-      if (authorityMode === 'local') setIsPlaying(false);
-    };
-    
-    const onLoadedMetadata = () => setAudioDuration(audio.duration || 0);
-    
-    const onTimeUpdate = () => {
-      if (authorityMode === 'guest') return; // Guests don't pre-buffer or trigger logic
-
-      const dur = audio.duration || 0;
-      if (dur > 0 && audio.currentTime > dur * 0.5 && !hasPreBufferedRef.current) {
-        hasPreBufferedRef.current = true;
-        preBufferNextTrack();
-      }
-    };
-    
-    const onEnded = () => {
-      if (authorityMode === 'guest') {
-        setIsPlaying(false);
-        return; // Guests wait for the DJ to skip or sync
-      }
-
-      if (repeatMode === 'one') {
-        audio.currentTime = 0;
-        audio.play().catch(() => {});
-        setIsPlaying(true);
-      } else {
-        skipNext();
-      }
-    };
-
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('loadedmetadata', onLoadedMetadata);
-    audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('ended', onEnded);
-
-    return () => {
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('ended', onEnded);
-    };
-  }, [repeatMode, skipNext, preBufferNextTrack]);
-
-  // MediaSession synchronization
-  useEffect(() => {
-    if (authorityMode === 'guest') return; // GUESTS DO NOT USE MEDIASESSION
-    if (!('mediaSession' in navigator) || !currentTrack) return;
-
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: currentTrack.title,
-        artist: currentTrack.artist,
-        album: currentTrack.album || 'Gruuv',
-        artwork: [
-          { src: currentTrack.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300', sizes: '300x300', type: 'image/jpeg' },
-          { src: currentTrack.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500', sizes: '500x500', type: 'image/jpeg' }
-        ]
-      });
-
-      navigator.mediaSession.setActionHandler('play', () => audioRef.current?.play());
-      navigator.mediaSession.setActionHandler('pause', () => audioRef.current?.pause());
-      navigator.mediaSession.setActionHandler('previoustrack', skipPrevious);
-      navigator.mediaSession.setActionHandler('nexttrack', skipNext);
-    } catch (e) {
-      console.warn('[MediaSession] Error:', e);
-    }
-
-    return () => {
-      if ('mediaSession' in navigator) {
-        ['play', 'pause', 'previoustrack', 'nexttrack'].forEach(h => {
-          try { navigator.mediaSession.setActionHandler(h as any, null); } catch (_) {}
-        });
-      }
-    };
-  }, [currentTrack, skipNext, skipPrevious]);
-
   const handleSelectTrackByIndex = useCallback((index: number) => {
     if (index >= 0 && index < queue.length) {
       setCurrentIndex(index);
@@ -557,12 +286,11 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
   const syncState = useCallback(async (newQueue: Track[], trackId: string | undefined, position: number, status: 'PLAYING' | 'PAUSED') => {
     if (authorityMode !== 'guest') return;
     
-    // 1. Sync Queue if changed (deep compare IDs to avoid unnecessary updates)
+    // 1. Sync Queue if changed
     const currentQueueIds = queue.map(t => t.id).join(',');
     const newQueueIds = newQueue.map(t => t.id).join(',');
     
     if (newQueueIds !== currentQueueIds) {
-      console.log('[Sync] Updating station queue');
       setQueue(newQueue);
     }
 
@@ -571,47 +299,28 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     
     if (targetTrack) {
       const isDifferentTrack = (targetTrack.sha256 || targetTrack.id) !== (currentTrack?.sha256 || currentTrack?.id);
-      
       if (isDifferentTrack) {
         const idx = newQueue.findIndex(t => (t.sha256 || t.id) === trackId);
-        console.log(`[Sync] Switching to track: "${targetTrack.title}" (Index ${idx})`);
-        
-        // Update indices immediately
         setCurrentIndex(idx);
         setCurrentTrack(targetTrack);
-        
-        // Load the source
         await loadTrackSource(targetTrack);
       }
-    } else if (trackId && newQueue.length > 0) {
-      console.warn(`[Sync] Target track ${trackId} not found in station queue.`);
     }
 
     // 3. Sync Playhead and Playback Status
     if (audioRef.current) {
       const audio = audioRef.current;
       const drift = Math.abs(audio.currentTime - position);
-      
-      // Force sync if drift > 5s
-      if (drift > 5) {
-        audio.currentTime = position;
-      }
+      if (drift > 5) audio.currentTime = position;
       
       if (status === 'PLAYING') {
-        const attemptPlay = () => {
-          audio.play().catch(err => {
-            console.warn('[Sync] Playback failed or blocked by browser:', err);
-          });
-        };
-
+        const attemptPlay = () => audio.play().catch(() => {});
         if (audio.paused) {
-          // If we are still loading, wait for metadata before playing at the specific position
           if (audio.readyState < 1) {
-            const onMetadata = () => {
+            audio.addEventListener('loadedmetadata', () => {
               audio.currentTime = position;
               attemptPlay();
-            };
-            audio.addEventListener('loadedmetadata', onMetadata, { once: true });
+            }, { once: true });
           } else {
             attemptPlay();
           }
@@ -623,6 +332,223 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       }
     }
   }, [authorityMode, queue, currentTrack, loadTrackSource]);
+
+
+  // --- Effects (Dependency resolution now correct) ---
+
+  // Initialize audio settings
+  useEffect(() => {
+    audioRef.current.crossOrigin = 'anonymous';
+    audioRef.current.autoplay = false;
+    preloadAudioRef.current.crossOrigin = 'anonymous';
+    preloadAudioRef.current.autoplay = false;
+
+    const handleAudioError = (e: any) => {
+      const audio = audioRef.current;
+      if (audio && audio.error?.code === 4 && audio.crossOrigin === 'anonymous') {
+        console.warn('[Playback] CORS error detected. Retrying...');
+        const currentSrc = audio.src;
+        const currentTime = audio.currentTime;
+        audio.crossOrigin = null; 
+        audio.src = currentSrc;
+        audio.load();
+        audio.currentTime = currentTime;
+        audio.play().catch(_ => {});
+      }
+    };
+
+    const currentAudio = audioRef.current;
+    currentAudio.addEventListener('error', handleAudioError);
+
+    return () => {
+      currentAudio.removeEventListener('error', handleAudioError);
+      currentAudio.pause();
+      if (blobUrlCacheRef.current) URL.revokeObjectURL(blobUrlCacheRef.current);
+      preloadAudioRef.current.pause();
+      preloadAudioRef.current.src = '';
+    };
+  }, []);
+
+  // Update volume and mute states
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = isMuted ? 0 : volume;
+    }
+  }, [volume, isMuted]);
+
+  // Sync MediaSession playback state
+  useEffect(() => {
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+    }
+  }, [isPlaying]);
+
+  // Live Room: Publish Queue (Playlist) when changed
+  useEffect(() => {
+    if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey) return;
+    const roomId = userProfile.pubkey;
+    nostrClient.publishStationPlaylist(queue, `${userProfile.name}'s Station`, roomId);
+  }, [isLive, authorityMode, userProfile?.pubkey, queue, userProfile?.name]);
+
+  // Live Room: Immediate Broadcast & Heartbeat for Playback State
+  useEffect(() => {
+    if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey) return;
+    const roomId = userProfile.pubkey;
+
+    const broadcastState = () => {
+      if (audioRef.current) {
+        nostrClient.publishPlaybackState(
+          currentTrack,
+          audioRef.current.currentTime,
+          isPlaying ? 'PLAYING' : 'PAUSED',
+          roomId
+        );
+      }
+    };
+    broadcastState();
+    const interval = setInterval(broadcastState, 30000);
+    return () => clearInterval(interval);
+  }, [isLive, authorityMode, userProfile?.pubkey, currentTrack, isPlaying]);
+
+  // NIP-38 Status Broadcasting
+  useEffect(() => {
+    if (authorityMode === 'guest' || !userProfile?.pubkey || !audioRef.current) return;
+
+    const statusKey = `${isPlaying}-${currentTrack?.id || 'none'}-${playbackSessionId}`;
+    const currentDuration = audioRef.current.duration > 0 ? audioRef.current.duration : (currentTrack?.duration || 0);
+    const durationSignificantChange = Math.abs(currentDuration - lastPublishedDurationRef.current) > 1;
+    const seekOccurred = seekCount !== lastPublishedSeekCountRef.current;
+
+    if (lastPublishedStatusRef.current === statusKey && !durationSignificantChange && !seekOccurred) return;
+
+    if (statusTimerRef.current) {
+      clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
+    }
+
+    const capturedIsPlaying = isPlaying;
+    const capturedTrack = currentTrack;
+    const capturedDuration = currentDuration;
+    const capturedSeekCount = seekCount;
+    const capturedAudio = audioRef.current;
+
+    statusTimerRef.current = setTimeout(() => {
+      statusTimerRef.current = null;
+      if (capturedIsPlaying && capturedTrack) {
+        hasStartedPlaybackRef.current = true;
+        lastPublishedStatusRef.current = statusKey;
+        lastPublishedDurationRef.current = capturedDuration;
+        lastPublishedSeekCountRef.current = capturedSeekCount;
+
+        const now = Math.floor(Date.now() / 1000);
+        const safeDuration = capturedDuration > 0 ? capturedDuration : 240;
+        const remaining = Math.max(0, safeDuration - capturedAudio.currentTime);
+        const expiration = now + Math.round(remaining) + 300;
+        
+        nostrClient.publishUserStatus(capturedTrack, expiration);
+      } else if (hasStartedPlaybackRef.current) {
+        lastPublishedStatusRef.current = statusKey;
+        lastPublishedDurationRef.current = 0;
+        lastPublishedSeekCountRef.current = capturedSeekCount;
+        nostrClient.publishUserStatus(null);
+      }
+    }, 2000);
+
+    return () => {
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    };
+  }, [isPlaying, currentTrack, userProfile?.pubkey, seekCount, playbackSessionId, audioDuration, authorityMode]);
+
+  // Audio element event listeners (Main Progress & Navigation)
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const onPlay = () => {
+      if (authorityMode === 'guest' && !isPlaying) {
+        audio.pause();
+        return;
+      }
+      setIsPlaying(true);
+      setPlaybackSessionId(s => s + 1);
+    };
+
+    const onPause = () => {
+      if (authorityMode === 'local') setIsPlaying(false);
+    };
+    
+    const onLoadedMetadata = () => setAudioDuration(audio.duration || 0);
+    
+    const onTimeUpdate = () => {
+      if (authorityMode === 'guest') return;
+      const dur = audio.duration || 0;
+      if (dur > 0 && audio.currentTime > dur * 0.5 && !hasPreBufferedRef.current) {
+        hasPreBufferedRef.current = true;
+        preBufferNextTrack();
+      }
+    };
+    
+    const onEnded = () => {
+      if (authorityMode === 'guest') {
+        setIsPlaying(false);
+        return;
+      }
+      if (repeatMode === 'one') {
+        audio.currentTime = 0;
+        audio.play().catch(() => {});
+        setIsPlaying(true);
+      } else {
+        skipNext();
+      }
+    };
+
+    audio.addEventListener('play', onPlay);
+    audio.addEventListener('pause', onPause);
+    audio.addEventListener('loadedmetadata', onLoadedMetadata);
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('ended', onEnded);
+
+    return () => {
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('ended', onEnded);
+    };
+  }, [repeatMode, skipNext, preBufferNextTrack]);
+
+  // MediaSession synchronization
+  useEffect(() => {
+    if (authorityMode === 'guest') return;
+    if (!('mediaSession' in navigator) || !currentTrack) return;
+
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album || 'Gruuv',
+        artwork: [
+          { src: currentTrack.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300', sizes: '300x300', type: 'image/jpeg' },
+          { src: currentTrack.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500', sizes: '500x500', type: 'image/jpeg' }
+        ]
+      });
+
+      navigator.mediaSession.setActionHandler('play', () => audioRef.current?.play());
+      navigator.mediaSession.setActionHandler('pause', () => audioRef.current?.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', skipPrevious);
+      navigator.mediaSession.setActionHandler('nexttrack', skipNext);
+    } catch (e) {
+      console.warn('[MediaSession] Error:', e);
+    }
+
+    return () => {
+      if ('mediaSession' in navigator) {
+        ['play', 'pause', 'previoustrack', 'nexttrack'].forEach(h => {
+          try { navigator.mediaSession.setActionHandler(h as any, null); } catch (_) {}
+        });
+      }
+    };
+  }, [currentTrack, skipNext, skipPrevious]);
 
   return {
     currentTrack,
@@ -638,8 +564,6 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     authorityMode,
     isLive,
     audioRef,
-    analyzerNode: analyzerNodeRef.current,
-    audioContext: audioContextRef.current,
     
     setCurrentTrack,
     setIsPlaying,

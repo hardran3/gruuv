@@ -15,7 +15,6 @@ import RightSidebar from './components/RightSidebar';
 import PlaylistDetails from './components/PlaylistDetails';
 import UploadTrack from './components/UploadTrack';
 import Settings from './components/Settings';
-import Visualizer from './components/Visualizer';
 import QueueDrawer from './components/QueueDrawer';
 import LibraryView from './components/Library';
 import TrackMetadataModal from './components/TrackMetadataModal';
@@ -39,7 +38,6 @@ const upsertTrack = (newTrack: Track, prevTracks: Track[], currentPubkey: string
 };
 
 export default function App() {
-  const [showVisualizer, setShowVisualizer] = useState(false);
   const conversionWorkerRef = useRef<Worker | null>(null);
 
   // Identity Hook
@@ -1789,7 +1787,6 @@ export default function App() {
         onToggleMute={handleToggleMute}
         onToggleRepeat={handleToggleRepeat}
         onToggleShuffle={handleToggleShuffle}
-        onToggleVisualizer={() => setShowVisualizer(true)}
         onShowQueue={handleToggleQueue}
         onLike={handleLikeTrack}
         playlists={filteredPlaylists}
@@ -1802,17 +1799,6 @@ export default function App() {
         authorityMode={authorityMode}
         isLive={isLive}
         />
-
-      {/* Visualizer Overlay */}
-      {showVisualizer && (
-        <Visualizer
-          analyzerNode={analyzerNode}
-          audioContext={audioContext}
-          currentTrack={currentTrack}
-          onClose={() => setShowVisualizer(false)}
-          isPlaying={isPlaying}
-        />
-      )}
 
       {/* Mobile Bottom Navigation Bar */}
       <div className="lg:hidden min-h-16 pb-[env(safe-area-inset-bottom)] border-t border-white/5 bg-[#16161E] flex items-center justify-around px-2 relative z-50 shrink-0">
