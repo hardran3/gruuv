@@ -6,8 +6,11 @@
 import React, { useState, useEffect } from 'react';
 import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 
-interface AlbumArtProps extends React.ImgHTMLAttributes<HTMLImageElement> {
+interface AlbumArtProps extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'key'> {
   src?: string;
+  className?: string;
+  alt?: string;
+  key?: string | number;
 }
 
 const STALE_ART_ID = '1514525253161-7a46d19cd819';

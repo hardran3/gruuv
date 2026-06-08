@@ -28,7 +28,7 @@ import TrackList from './TrackList';
 import ArtistCollage from './ArtistCollage';
 import { nostrClient } from '../utils/nostr';
 import * as nip19 from 'nostr-tools/nip19';
-import { AlbumGroup, normalizeFormat, sortTracks } from '../utils/grouping';
+import { AlbumGroup, normalizeFormat, sortTracks, groupTracksByVersion } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
 
 interface LibraryProps {

@@ -1,0 +1,304 @@
+import { hexToBytes, uploadWithXHR, DEFAULT_BLOSSOM_SERVERS } from './constants';
+import { finalizeEvent } from 'nostr-tools/pure';
+import { UploadReport } from '../../types';
+import type { NostrBlossomManager } from './index';
+
+export class BlossomManager {
+  constructor(private core: NostrBlossomManager) {}
+
+  public async fetchAndUploadToBlossom(url: string): Promise<string> {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Failed to fetch image: ${response.statusText}`);
+      const blob = await response.blob();
+      const filename = url.split('/').pop()?.split('?')[0] || 'avatar.png';
+      const file = new File([blob], filename, { type: blob.type });
+      
+      const arrayBuffer = await file.arrayBuffer();
+      const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      const sha256Hex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+
+      const uploadReport = await this.uploadToBlossom(file, sha256Hex);
+      return uploadReport.url;
+    } catch (err) {
+      console.error('Failed to fetch and upload to Blossom:', err);
+      throw err;
+    }
+  }
+
+  public async getBlossomAuthHeader(
+    operation: 'upload' | 'mirror' | 'delete',
+    sha256Hex?: string,
+    targetServerUrl?: string,
+    file?: { name: string; type: string; size: number },
+    tempPrivKey?: string,
+    method?: string,
+    fullUrl?: string
+  ): Promise<string> {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const expiration = timestamp + 3600;
+    const cleanServerUrl = targetServerUrl?.replace(/\/+$/, '');
+
+    const tags: string[][] = [
+      ['t', operation],
+      ['expiration', String(expiration)]
+    ];
+
+    if (file) {
+      tags.push(['size', String(file.size)]);
+    }
+
+    if (sha256Hex) {
+      tags.push(['x', sha256Hex]);
+    }
+
+    if (cleanServerUrl) {
+      try {
+        const urlObj = new URL(cleanServerUrl);
+        tags.push(['server', urlObj.hostname]);
+      } catch (e) {
+        tags.push(['server', cleanServerUrl]);
+      }
+    }
+
+    if (method) {
+      tags.push(['method', method]);
+    }
+    if (fullUrl) {
+      tags.push(['u', fullUrl]);
+    }
+
+    let contentStr = `Uploading ${sha256Hex || 'blob'}`;
+    if (operation === 'delete') contentStr = `Delete Blossom blob`;
+    if (operation === 'mirror') contentStr = `Mirroring to Blossom`;
+
+    const authEvent = {
+      kind: 24242,
+      created_at: timestamp - 5,
+      content: contentStr,
+      tags
+    };
+
+    const encodeEvent = (event: any): string => {
+      const jsonStr = JSON.stringify(event);
+      const uint8 = new TextEncoder().encode(jsonStr);
+      let binString = '';
+      for (let i = 0; i < uint8.length; i++) {
+        binString += String.fromCharCode(uint8[i]);
+      }
+      return btoa(binString);
+    };
+
+    if (tempPrivKey) {
+      const skBytes = hexToBytes(tempPrivKey);
+      const signedAuthEvent = finalizeEvent(authEvent, skBytes);
+      return `Nostr ${encodeEvent(signedAuthEvent)}`;
+    }
+
+    if (!this.core.activeProfile?.privkey && this.core.connectionSettings.useExtensionIfAvailable && (window as any).nostr) {
+      try {
+        const ext = (window as any).nostr;
+        const pubkey = await ext.getPublicKey();
+        const signedAuthEvent = await ext.signEvent({ ...authEvent, pubkey });
+        return `Nostr ${encodeEvent(signedAuthEvent)}`;
+      } catch (err) {
+        console.warn('Extension signing for Blossom auth failed, trying local key...', err);
+      }
+    }
+
+    if (this.core.activeProfile?.privkey) {
+      const skBytes = hexToBytes(this.core.activeProfile.privkey);
+      const signedAuthEvent = finalizeEvent(authEvent, skBytes);
+      return `Nostr ${encodeEvent(signedAuthEvent)}`;
+    }
+
+    throw new Error('A cryptographic signer is required for Blossom authentication.');
+  }
+
+  public getAllBlossomServers(): string[] {
+    const defaultServers = DEFAULT_BLOSSOM_SERVERS;
+    const userServers = this.core.connectionSettings.blossomServers || [];
+    return Array.from(new Set([...defaultServers, ...userServers])).map(s => s.replace(/\/+$/, ''));
+  }
+
+  public async uploadToBlossom(
+    file: File, 
+    sha256Hex: string,
+    onProgress?: (percent: number) => void,
+    tempPrivKey?: string,
+    forcedServerUrl?: string
+  ): Promise<UploadReport> {
+    const blossomServer = forcedServerUrl || this.core.connectionSettings.blossomServers[0] || DEFAULT_BLOSSOM_SERVERS[0];
+    const cleanServerUrl = blossomServer.replace(/\/+$/, '');
+    
+    let uploadSuccess = false;
+    let result: any = null;
+    let lastError: any = null;
+
+    const strategies = [
+      { endpoint: `${cleanServerUrl}/upload`, method: 'PUT' as const },
+      { endpoint: `${cleanServerUrl}/upload`, method: 'POST' as const },
+      { endpoint: `${cleanServerUrl}/media`, method: 'PUT' as const },
+      { endpoint: `${cleanServerUrl}/media`, method: 'POST' as const }
+    ];
+
+    for (const strategy of strategies) {
+      if (uploadSuccess) break;
+
+      const authHeader = await this.getBlossomAuthHeader('upload', sha256Hex, cleanServerUrl, file, tempPrivKey, strategy.method, strategy.endpoint);
+
+      for (const prefix of ['Nostr ', 'Blossom ']) {
+        const currentHeader = authHeader.replace(/^Nostr /, prefix);
+        try {
+          console.log(`Attempting ${strategy.method} to ${strategy.endpoint} with auth prefix "${prefix}"...`);
+          result = await uploadWithXHR(
+            strategy.endpoint,
+            strategy.method,
+            file,
+            {
+              'Authorization': currentHeader,
+              'Content-Type': file.type || 'application/octet-stream'
+            },
+            onProgress
+          );
+          uploadSuccess = true;
+          break;
+        } catch (err: any) {
+          const status = err?.message?.match(/status (\d+)/)?.[1];
+          console.warn(`${strategy.method} to ${strategy.endpoint} with prefix "${prefix}" failed: Status ${status || 'unknown'}`);
+          lastError = err;
+
+          if (status === '413' || status === '415') {
+            throw new Error(`Server policy rejection: ${status === '413' ? 'File too large' : 'Unsupported file type'}`);
+          }
+
+          if (status === '404') {
+            console.log(`Endpoint ${strategy.endpoint} not found, skipping other auth variants.`);
+            break; 
+          }
+        }
+      }
+    }
+
+    if (!uploadSuccess) {
+      throw new Error(`Upload failed on all strategies. Last error: ${lastError?.message || lastError}`);
+    }
+
+    let finalUrl = '';
+    if (result) {
+      if (typeof result === 'object' && result.url) finalUrl = result.url;
+      else if (typeof result === 'string' && result.startsWith('http')) finalUrl = result;
+    }
+    
+    return {
+      url: finalUrl || `${cleanServerUrl}/${sha256Hex}`,
+      server: cleanServerUrl,
+      sha256: sha256Hex
+    };
+  }
+
+  public async mirrorToBlossom(
+    targetServerUrl: string,
+    sourceUrl: string,
+    sha256Hex?: string,
+    tempPrivKey?: string,
+    size?: number
+  ): Promise<string> {
+    const cleanServerUrl = targetServerUrl.replace(/\/+$/, '');
+    const mirrorUrl = `${cleanServerUrl}/mirror`;
+
+    const performRequest = async (method: 'PUT' | 'POST', prefix: 'Nostr ' | 'Blossom ') => {
+      const authHeader = await this.getBlossomAuthHeader(
+        'upload',
+        sha256Hex,
+        cleanServerUrl,
+        size ? ({ size } as any) : undefined,
+        tempPrivKey,
+        method,
+        mirrorUrl
+      );
+      const header = authHeader.replace(/^Nostr /, prefix);
+
+      const response = await fetch(mirrorUrl, {
+        method,
+        headers: {
+          'Authorization': header,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ url: sourceUrl })
+      });
+      
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`HTTP ${response.status}: ${errText}`);
+      }
+      
+      const json = await response.json();
+      return json.url || `${cleanServerUrl}/${json.sha256}`;
+    };
+
+    try {
+      return await performRequest('PUT', 'Nostr ');
+    } catch (err: any) {
+      try {
+        return await performRequest('PUT', 'Blossom ');
+      } catch (err2: any) {
+        try {
+          return await performRequest('POST', 'Nostr ');
+        } catch (err3: any) {
+          throw new Error(`Mirror failed on all strategies: ${err3?.message || err3}`);
+        }
+      }
+    }
+  }
+
+  public async mirrorToAllBlossomServers(
+    sourceUrl: string,
+    sha256Hex: string,
+    tempPrivKey?: string,
+    size?: number
+  ): Promise<Array<{ server: string; status: 'ok' | 'skipped' | 'failed'; message?: string }>> {
+    const defaultServers = DEFAULT_BLOSSOM_SERVERS;
+    const userServers = this.core.connectionSettings.blossomServers || [];
+    const allServers = Array.from(new Set([...defaultServers, ...userServers]));
+    
+    if (allServers.length === 0) return [];
+
+    const mirrorPromises = allServers.map(async (server) => {
+      const cleanServer = server.replace(/\/+$/, '');
+      const ensureProtocol = (u: string) => u.startsWith('http') ? u : `https://${u}`;
+      
+      try {
+        const sourceUrlObj = new URL(ensureProtocol(sourceUrl));
+        const targetServerObj = new URL(ensureProtocol(cleanServer));
+        const sourceHost = sourceUrlObj.hostname.toLowerCase();
+        const targetHost = targetServerObj.hostname.toLowerCase();
+        
+        if (sourceHost === targetHost || sourceHost.endsWith('.' + targetHost) || targetHost.endsWith('.' + sourceHost)) {
+          return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
+        }
+      } catch (e) {
+        if (sourceUrl.toLowerCase().includes(cleanServer.toLowerCase().replace(/^https?:\/\//, ''))) {
+          return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
+        }
+      }
+
+      try {
+        const headCheck = await fetch(`${cleanServer}/${sha256Hex}`, { method: 'HEAD' });
+        if (headCheck.ok) {
+          return { server: cleanServer, status: 'skipped' as const, message: 'Already exists' };
+        }
+      } catch (_) {}
+
+      try {
+        await this.mirrorToBlossom(cleanServer, sourceUrl, sha256Hex, tempPrivKey, size);
+        return { server: cleanServer, status: 'ok' as const };
+      } catch (mirrorErr: any) {
+        return { server: cleanServer, status: 'failed' as const, message: mirrorErr?.message || String(mirrorErr) };
+      }
+    });
+
+    return await Promise.all(mirrorPromises);
+  }
+}

@@ -70,9 +70,7 @@ export default function App() {
     authorityMode,
     isLive,
     audioRef,
-    analyzerNode,
-    audioContext,
-    
+
     setCurrentTrack,
     setIsPlaying,
     setVolume,
