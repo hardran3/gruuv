@@ -232,10 +232,13 @@ export function useNostrStore(
         }
       } else {
         setTracks(prev => {
-          const next = mergeTrackBatches(batch, prev, activePubkey);
-          setAlbums(groupTracksIntoAlbums(next, connectionSettings.audioSettings, activePubkey));
-          setTopTracks([...next].filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
-          return next;
+        const next = mergeTrackBatches(batch, prev, activePubkey);
+        setAlbums(groupTracksIntoAlbums(next, connectionSettings.audioSettings, activePubkey));
+
+        const trackGroups = groupTracksByVersion(next, connectionSettings.audioSettings, activePubkey);
+        setTopTracks(trackGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
+
+        return next;
         });
       }
       const toCache = mode === 'all' ? batch : (mode === 'library' && activePubkey ? batch.filter(t => t.pubkey === activePubkey || (t.seenPubkeys && t.seenPubkeys.includes(activePubkey))) : []);

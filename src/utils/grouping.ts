@@ -431,8 +431,20 @@ export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, 
       
       best = bestClone;
     }
+
+    // AGGREGATION: Combine all unique publishers across all versions of this track
+    const allPubkeys = new Set<string>();
+    g.versions.forEach(v => {
+      allPubkeys.add(v.pubkey);
+      if (v.seenPubkeys) v.seenPubkeys.forEach(pk => { if (pk) allPubkeys.add(pk); });
+    });
     
-    g.bestVersion = best;
+    // Attach aggregated stats to the best version for UI display (badges, leaderboard)
+    const aggregatedBest = { ...best };
+    aggregatedBest.seenPubkeys = Array.from(allPubkeys);
+    aggregatedBest.duplicatesCount = allPubkeys.size > 1 ? allPubkeys.size : undefined;
+    
+    g.bestVersion = aggregatedBest;
   });
 
   return groups;
