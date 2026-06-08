@@ -1532,6 +1532,7 @@ export default function App() {
                   onPinPlaylist={handlePinPlaylist}
                   onViewMetadata={handleShowTrackInfo}
                   musicalProfile={musicalProfile}
+                  musicalProfiles={musicalProfiles}
                   libraryPresence={libraryPresence}
                   communityPresence={communityPresence}
                 />

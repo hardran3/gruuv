@@ -60,6 +60,7 @@ interface ExploreProps {
   onPinPlaylist?: (dTag: string) => void;
   onViewMetadata?: (track: Track) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
+  musicalProfiles?: Record<string, import('../types').MusicalProfile>;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
 }
@@ -98,6 +99,7 @@ const Explore = memo(function Explore({
   onPinPlaylist,
   onViewMetadata,
   musicalProfile,
+  musicalProfiles = {},
   libraryPresence,
   communityPresence
 }: ExploreProps) {
@@ -220,6 +222,103 @@ const Explore = memo(function Explore({
     if (!isActive || playlists.length === 0) return [];
     return [...playlists].sort((a, b) => b.createdAt - a.createdAt).slice(0, cols); 
   }, [playlists, cols, isActive]);
+
+  const pinnedArtists = useMemo(() => {
+    if (!isActive || !Object.keys(musicalProfiles).length) return [];
+
+    const artistSet = new Set<string>();
+    const userToArtists = new Map<string, string[]>();
+
+    Object.entries(musicalProfiles).forEach(([pubkey, profile]) => {
+      const userArtists = new Set<string>();
+      
+      // 1. Explicitly pinned artists
+      profile.pinnedArtists.forEach(a => userArtists.add(a));
+
+      // 2. Artists from pinned tracks
+      profile.pinnedTracks.forEach(trackRef => {
+        const t = tracks.find(track => 
+          track.id === trackRef || 
+          (track.pubkey === trackRef.split(':')[1] && track.dTag === trackRef.split(':')[2])
+        );
+        if (t && t.artist) userArtists.add(t.artist);
+      });
+
+      // Limit per user and add to global set
+      const limited = Array.from(userArtists).slice(0, 3);
+      userToArtists.set(pubkey, limited);
+      limited.forEach(a => artistSet.add(a));
+    });
+
+    // Resolve artist metadata (images, counts)
+    const artistMap = new Map<string, { name: string; images: string[]; count: number; latest: number }>();
+    
+    // Use the existing library data to get images/counts for these pinned artists
+    albums.forEach(album => {
+      if (artistSet.has(album.artist)) {
+        const existing = artistMap.get(album.artist);
+        if (!existing) {
+          artistMap.set(album.artist, {
+            name: album.artist,
+            images: album.image ? [album.image] : [],
+            count: album.tracks.length,
+            latest: album.lastUpdated
+          });
+        } else {
+          existing.count += album.tracks.length;
+          if (album.lastUpdated > existing.latest) existing.latest = album.lastUpdated;
+          if (album.image && !existing.images.includes(album.image) && existing.images.length < 4) {
+            existing.images.push(album.image);
+          }
+        }
+      }
+    });
+
+    return Array.from(artistMap.values())
+      .sort(() => Math.random() - 0.5) // Randomize
+      .slice(0, cols * 2);
+  }, [musicalProfiles, tracks, albums, cols, isActive]);
+
+  const pinnedAlbums = useMemo(() => {
+    if (!isActive || !Object.keys(musicalProfiles).length) return [];
+
+    const albumKeys = new Set<string>(); // "artist:title"
+    const userToAlbums = new Map<string, string[]>();
+
+    Object.entries(musicalProfiles).forEach(([pubkey, profile]) => {
+      const userAlbums = new Set<string>();
+
+      // 1. Explicitly pinned albums
+      profile.pinnedAlbums.forEach(a => userAlbums.add(`${a.artist}:${a.title}`));
+
+      // 2. Albums from pinned tracks
+      profile.pinnedTracks.forEach(trackRef => {
+        const t = tracks.find(track => 
+          track.id === trackRef || 
+          (track.pubkey === trackRef.split(':')[1] && track.dTag === trackRef.split(':')[2])
+        );
+        if (t && t.album && t.artist) userAlbums.add(`${t.artist}:${t.album}`);
+      });
+
+      const limited = Array.from(userAlbums).slice(0, 3);
+      userToAlbums.set(pubkey, limited);
+      limited.forEach(k => albumKeys.add(k));
+    });
+
+    const resolvedAlbums: AlbumGroup[] = [];
+    albumKeys.forEach(key => {
+      const [artist, title] = key.split(':');
+      const found = albums.find(a => 
+        a.artist.toLowerCase() === artist.toLowerCase() && 
+        a.name.toLowerCase() === title.toLowerCase()
+      );
+      if (found) resolvedAlbums.push(found);
+    });
+
+    return resolvedAlbums
+      .sort(() => Math.random() - 0.5) // Randomize
+      .slice(0, cols * 2);
+  }, [musicalProfiles, tracks, albums, cols, isActive]);
 
   const currentAlbumGroup = useMemo(() => {
     if (!drillDownView || drillDownView.type !== 'album') return null;
@@ -423,6 +522,49 @@ const Explore = memo(function Explore({
           <div className="grid gap-6" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {nowPlayingAlbums.map((album) => (
               <AlbumCard key={`trending-${album.name}-${album.artist}`} album={album} isActive={Object.values(userStatuses).some(s => album.tracks.some(t => (s.links || []).includes(t.id) || (t.dTag && (s.links || []).includes(`36787:${t.pubkey}:${t.dTag}`)) || (t.sha256 && (s.links || []).includes(t.sha256))))} onPlay={onPlayAlbum || (() => {})} onQueue={onAddToQueue} onOpen={handleOpenAlbumLocal} onClone={onCloneAlbum} onCloneArtist={onCloneArtist} onEdit={onEditAlbum} onBroadcast={onBroadcastAlbum} userPubkey={userPubkey} onPinAlbum={onPinAlbum} isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)} onViewMetadata={onViewMetadata} libraryPresence={libraryPresence} communityPresence={communityPresence} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {pinnedArtists.length > 0 && (
+        <section className="space-y-6">
+          <div className="flex items-center gap-2 px-1">
+            <div className="p-2 bg-orange-500/10 rounded-lg"><Star className="w-5 h-5 text-orange-500" /></div>
+            <div>
+              <h3 className="font-display font-black text-xl text-white tracking-tight">Pinned Artists</h3>
+              <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Hand-picked by the community</p>
+            </div>
+          </div>
+          <div className="grid gap-6" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+            {pinnedArtists.map((artist) => (
+              <div key={`pinned-artist-${artist.name}`} className="group p-4 bg-[#16161E] rounded-3xl border border-white/5 hover:border-orange-500/30 transition-all text-center space-y-4 cursor-pointer select-none shadow-xl" onClick={() => handleOpenArtistLocal(artist.name)}>
+                <div className="aspect-square rounded-full bg-[#20202A] flex items-center justify-center border-2 border-white/5 shadow-inner group-hover:scale-[1.03] transition-transform overflow-hidden relative">
+                  <ArtistCollage images={artist.images} artistName={artist.name} />
+                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"><Play className="w-10 h-10 text-white fill-current" /></div>
+                </div>
+                <div className="space-y-1 px-1">
+                  <h4 className="font-bold text-sm text-white group-hover:text-orange-400 transition-colors truncate">{artist.name}</h4>
+                  <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">{artist.count} Tracks</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {pinnedAlbums.length > 0 && (
+        <section className="space-y-6">
+          <div className="flex items-center gap-2 px-1">
+            <div className="p-2 bg-orange-500/10 rounded-lg"><Sparkle className="w-5 h-5 text-orange-500" /></div>
+            <div>
+              <h3 className="font-display font-black text-xl text-white tracking-tight">Pinned Albums</h3>
+              <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Essential listening from user profiles</p>
+            </div>
+          </div>
+          <div className="grid gap-6" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+            {pinnedAlbums.map((album) => (
+              <AlbumCard key={`pinned-album-${album.id}`} album={album} onPlay={onPlayAlbum || (() => {})} onQueue={onAddToQueue} onOpen={handleOpenAlbumLocal} onClone={onCloneAlbum} onCloneArtist={onCloneArtist} onEdit={onEditAlbum} onBroadcast={onBroadcastAlbum} userPubkey={userPubkey} onPinAlbum={onPinAlbum} isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)} onViewMetadata={onViewMetadata} libraryPresence={libraryPresence} communityPresence={communityPresence} />
             ))}
           </div>
         </section>
