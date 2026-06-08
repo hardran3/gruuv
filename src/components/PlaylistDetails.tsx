@@ -188,7 +188,7 @@ const PlaylistDetails = memo(function PlaylistDetails({
                 <button
                   onClick={() => onEditPlaylist(playlist)}
                   className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white border border-white/10 transition-all cursor-pointer"
-                  title="Edit Playlist"
+                  title="Edit Playlist & Tracks"
                 >
                   <Pencil className="w-4 h-4" />
                 </button>

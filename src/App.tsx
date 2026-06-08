@@ -20,7 +20,7 @@ import QueueDrawer from './components/QueueDrawer';
 import LibraryView from './components/Library';
 import TrackMetadataModal from './components/TrackMetadataModal';
 import AlbumMetadataModal from './components/AlbumMetadataModal';
-import EditPlaylistModal from './components/EditPlaylistModal';
+import PlaylistEditor from './components/PlaylistEditor';
 import IdentityModal from './components/IdentityModal';
 import OnboardingModal from './components/OnboardingModal';
 import WelcomeModal from './components/WelcomeModal';
@@ -2021,10 +2021,12 @@ export default function App() {
 
       {/* Edit Playlist Modal */}
       {editingPlaylist && userProfile && (
-        <EditPlaylistModal
+        <PlaylistEditor
           playlist={editingPlaylist}
           allTracks={tracks}
-          userProfile={userProfile}
+          userProfile={userProfile as any}
+          communityPubkeys={communityPubkeys}
+          audioSettings={connectionSettings.audioSettings}
           onSave={handleEditPlaylistSave}
           onClose={() => setEditingPlaylist(null)}
         />
