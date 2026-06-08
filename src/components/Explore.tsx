@@ -275,7 +275,12 @@ const Explore = memo(function Explore({
     });
 
     return Array.from(artistMap.values())
-      .sort(() => Math.random() - 0.5) // Randomize
+      .sort((a, b) => {
+        // Stable pseudo-random sort based on name hash to prevent jumping UI
+        const hashA = a.name.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+        const hashB = b.name.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+        return (hashA % 100) - (hashB % 100) || a.name.localeCompare(b.name);
+      })
       .slice(0, cols * 2);
   }, [musicalProfiles, tracks, albums, cols]);
 
@@ -316,7 +321,14 @@ const Explore = memo(function Explore({
     });
 
     return resolvedAlbums
-      .sort(() => Math.random() - 0.5) // Randomize
+      .sort((a, b) => {
+        // Stable pseudo-random sort based on name/artist hash to prevent jumping UI
+        const keyA = `${a.artist}:${a.name}`;
+        const keyB = `${b.artist}:${b.name}`;
+        const hashA = keyA.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+        const hashB = keyB.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+        return (hashA % 100) - (hashB % 100) || keyA.localeCompare(keyB);
+      })
       .slice(0, cols * 2);
   }, [musicalProfiles, tracks, albums, cols]);
 
