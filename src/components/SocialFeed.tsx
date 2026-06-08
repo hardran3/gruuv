@@ -14,6 +14,7 @@ import {
   ListFilter
 } from 'lucide-react';
 import { Track, NostrProfile, UserStatus } from '../types';
+import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 import { groupTracksIntoAlbums, AlbumGroup } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
 
@@ -265,7 +266,7 @@ const SocialFeed = memo(function SocialFeed({
                   >
                     <div className="relative shrink-0">
                       <img
-                        src={track?.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300'}
+                        src={track?.image || DEFAULT_ALBUM_ART}
                         alt={track?.title}
                         className="w-12 h-12 rounded-xl object-cover border border-white/5 shadow-md"
                       />
@@ -417,7 +418,7 @@ const SocialFeed = memo(function SocialFeed({
                     </div>
                     <div className="relative shrink-0">
                       <img
-                        src={track.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300'}
+                        src={track.image || DEFAULT_ALBUM_ART}
                         alt={track.title}
                         className="w-12 h-12 rounded-xl object-cover border border-white/5 shadow-md"
                       />

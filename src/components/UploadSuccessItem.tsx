@@ -6,6 +6,7 @@
 import React, { memo } from 'react';
 import { Info } from 'lucide-react';
 import { UploadQueueItem, Track } from '../types';
+import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 
 interface UploadSuccessItemProps {
   item: UploadQueueItem;
@@ -19,7 +20,7 @@ const UploadSuccessItem = memo(function UploadSuccessItem({
   return (
     <div className="bg-[#16161E] border border-white/5 rounded-2xl p-4 flex items-center gap-4 group relative">
       <img 
-        src={item.resultTrack?.image || item.coverUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&auto=format&fit=crop&q=60'} 
+        src={item.resultTrack?.image || item.coverUrl || DEFAULT_ALBUM_ART} 
         className="w-16 h-16 rounded-xl object-cover"
         alt=""
       />

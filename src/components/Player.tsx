@@ -28,6 +28,7 @@ import {
   Radio
 } from 'lucide-react';
 import { Track, Playlist } from '../types';
+import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 
 interface PlayerProps {
   currentTrack: Track | null;
@@ -265,7 +266,7 @@ const Player = memo(function PlayerComponent({
           {currentTrack ? (
             <>
               <img 
-                src={currentTrack.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60'} 
+                src={currentTrack.image || DEFAULT_ALBUM_ART} 
                 alt={currentTrack.title}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                 referrerPolicy="no-referrer"

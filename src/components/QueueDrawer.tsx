@@ -5,6 +5,7 @@
 
 import { Play, Pause, Trash2, X, EyeOff, GripVertical, Award, Save, MoreVertical, Tag, Radio } from 'lucide-react';
 import { Track } from '../types';
+import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 import { Reorder, useDragControls } from 'motion/react';
 import React, { useState, useRef } from 'react';
 
@@ -89,7 +90,7 @@ function QueueItem({
           className="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer"
         >
           <img
-            src={track.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60'}
+            src={track.image || DEFAULT_ALBUM_ART}
             alt={track.title}
             className="w-10 h-10 object-cover rounded border border-white/5 flex-shrink-0"
             referrerPolicy="no-referrer"

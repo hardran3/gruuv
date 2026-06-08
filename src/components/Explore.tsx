@@ -24,6 +24,7 @@ import { Track, Playlist, NostrProfile } from '../types';
 import TrackList from './TrackList';
 import ArtistCollage from './ArtistCollage';
 import { AlbumGroup, normalizeFormat, sortTracks, groupTracksByVersion } from '../utils/grouping';
+import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 import AlbumCard from './AlbumCard';
 
 interface ExploreProps {
@@ -393,7 +394,7 @@ const Explore = memo(function Explore({
     const title = drillDownView.value;
     const subtitle = drillDownView.type === 'album' ? 'Album Collection' : 'Artist Collection';
     const artistOfAlbum = drillDownView.type === 'album' ? drillDownTracks[0]?.artist : title;
-    const albumImage = drillDownView.type === 'album' ? (drillDownTracks[0]?.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300') : null;
+    const albumImage = drillDownView.type === 'album' ? (drillDownTracks[0]?.image || DEFAULT_ALBUM_ART) : null;
     const albumYear = drillDownView.type === 'album' ? (drillDownTracks[0]?.year || drillDownView.year) : null;
     const bestVersion = drillDownView.type === 'album' ? drillDownTracks[0] : null;
 

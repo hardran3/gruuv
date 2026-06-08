@@ -6,6 +6,7 @@
 import { memo } from 'react';
 import { Play, Layers, MessageSquare, ArrowLeft, Trash2, Heart, ExternalLink, Globe, Pencil, Star } from 'lucide-react';
 import { Track, Playlist, AudioSettings } from '../types';
+import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 import TrackList from './TrackList';
 
 interface PlaylistDetailsProps {
@@ -149,7 +150,7 @@ const PlaylistDetails = memo(function PlaylistDetails({
               {playlistTracks.slice(0, 4).map((t, i) => (
                 <img 
                   key={i}
-                  src={t.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300'}
+                  src={t.image || DEFAULT_ALBUM_ART}
                   alt={playlist.title}
                   className="w-full h-full object-cover border-[0.5px] border-zinc-900"
                   referrerPolicy="no-referrer"

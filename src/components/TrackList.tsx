@@ -9,6 +9,7 @@ import React, { useState, memo, useRef } from 'react';
 import * as nip19 from 'nostr-tools/nip19';
 import ShareModal from './ShareModal';
 import { groupTracksIntoAlbums, groupTracksByVersion, normalizeFormat, sortTracks } from '../utils/grouping';
+import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 
 interface TrackListProps {
   tracks: Track[];
@@ -217,7 +218,7 @@ const TrackList = memo(function TrackList({
                   : 'relative z-0'
               }`}>
                 <img 
-                  src={group.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300'} 
+                  src={group.image || DEFAULT_ALBUM_ART} 
                   className="w-24 h-24 md:w-32 md:h-32 rounded-xl object-cover shadow-2xl"
                   alt={group.title}
                 />
@@ -428,7 +429,7 @@ const TrackList = memo(function TrackList({
 
                         <div className="flex items-center gap-2 md:gap-3 text-left truncate">
                           {!showAlbumHeaders && (
-                            <img src={track.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500'} className="w-9 h-9 md:w-10 md:h-10 rounded object-cover border border-white/5 shrink-0" alt="" referrerPolicy="no-referrer" />
+                            <img src={track.image || DEFAULT_ALBUM_ART} className="w-9 h-9 md:w-10 md:h-10 rounded object-cover border border-white/5 shrink-0" alt="" referrerPolicy="no-referrer" />
                           )}
                           <div className="truncate">
                             <div className="flex items-center gap-2">

@@ -23,7 +23,7 @@ import {
   Users
 } from 'lucide-react';
 import { Playlist, Track, AudioSettings } from '../types';
-import { nostrClient } from '../utils/nostr';
+import { nostrClient, DEFAULT_ALBUM_ART } from '../utils/nostr';
 import { groupTracksByVersion } from '../utils/grouping';
 
 interface PlaylistEditorProps {
@@ -286,7 +286,7 @@ export default function PlaylistEditor({
                       </button>
                     </div>
 
-                    <img src={track.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300'} className="w-12 h-12 rounded-xl object-cover shadow-md" alt="" />
+                    <img src={track.image || DEFAULT_ALBUM_ART} className="w-12 h-12 rounded-xl object-cover shadow-md" alt="" />
                     
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-bold text-white truncate leading-none mb-1">{track.title}</p>
@@ -372,7 +372,7 @@ export default function PlaylistEditor({
                     className="w-full flex items-center gap-3 p-3 rounded-2xl hover:bg-white/10 transition-all text-left group border-none bg-transparent cursor-pointer border border-transparent hover:border-white/5"
                   >
                     <div className="relative shrink-0">
-                      <img src={track.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300'} className="w-11 h-11 rounded-xl object-cover border border-white/10" alt="" />
+                      <img src={track.image || DEFAULT_ALBUM_ART} className="w-11 h-11 rounded-xl object-cover border border-white/10" alt="" />
                       <div className="absolute inset-0 bg-orange-500/80 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-xl">
                         <Plus className="w-5 h-5 text-white" />
                       </div>

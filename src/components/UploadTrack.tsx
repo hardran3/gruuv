@@ -36,7 +36,7 @@ import {
   AlertCircle,
   Clock
 } from 'lucide-react';
-import { nostrClient, bytesToHex } from '../utils/nostr';
+import { nostrClient, bytesToHex, DEFAULT_ALBUM_ART } from '../utils/nostr';
 import { Track, NostrProfile, PublishReport, UploadReport, UploadQueueItem, CompanionFile } from '../types';
 import { sha256 } from 'js-sha256';
 import { generateSecretKey } from 'nostr-tools/pure';
@@ -1468,7 +1468,7 @@ const UploadTrack = memo(function UploadTrack({
         }
 
         const logId = `log-${item.id}-${Date.now()}`;
-        let finalCoverUrl = item.coverUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=60';
+        let finalCoverUrl = item.coverUrl || DEFAULT_ALBUM_ART;
 
         try {
           // --- PRIMARY FILE BLOCK ---
@@ -2015,7 +2015,7 @@ const UploadTrack = memo(function UploadTrack({
                     <div className="flex items-center gap-4 flex-1">
                       <div className="relative">
                         <img 
-                          src={log.trackData.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300'} 
+                          src={log.trackData.image || DEFAULT_ALBUM_ART} 
                           className="w-12 h-12 rounded-lg object-cover border border-white/5"
                           alt=""
                         />

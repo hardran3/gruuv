@@ -25,7 +25,7 @@ import {
 import { Track, Playlist, NostrProfile, AudioSettings, MusicalProfile } from '../types';
 import TrackList from './TrackList';
 import ArtistCollage from './ArtistCollage';
-import { nostrClient } from '../utils/nostr';
+import { nostrClient, DEFAULT_ALBUM_ART } from '../utils/nostr';
 import * as nip19 from 'nostr-tools/nip19';
 import { AlbumGroup, normalizeFormat, sortTracks } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
@@ -932,7 +932,7 @@ const LibraryView = memo(function LibraryView({
                             return tracks.find(t => t.id === id && !t.deleted);
                           })
                           .find(t => t?.image);
-                        const playlistImage = playlist.image || firstTrackWithImage?.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300';
+                        const playlistImage = playlist.image || firstTrackWithImage?.image || DEFAULT_ALBUM_ART;
 
                         return (
                           <div
@@ -1255,7 +1255,7 @@ const LibraryView = memo(function LibraryView({
                       return tracks.find(t => t.id === id && !t.deleted);
                     })
                     .find(t => t?.image);
-                  const playlistImage = playlist.image || firstTrackWithImage?.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300';
+                  const playlistImage = playlist.image || firstTrackWithImage?.image || DEFAULT_ALBUM_ART;
 
                   return (
                     <div

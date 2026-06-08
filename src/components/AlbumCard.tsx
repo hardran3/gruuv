@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Track } from '../types';
 import { AlbumGroup, normalizeFormat } from '../utils/grouping';
+import { DEFAULT_ALBUM_ART } from '../utils/nostr';
 
 interface AlbumCardProps {
   album: AlbumGroup;
@@ -104,9 +105,9 @@ const AlbumCard = memo(function AlbumCard({
         onClick={() => onOpen(album.name, album.artist, album.year)}
       >
         <img 
-          src={album.image || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500'} 
+          src={album.image || DEFAULT_ALBUM_ART} 
           alt={album.name}
-          className={`w-full h-full object-cover transition-transform duration-700 ${isActive ? 'scale-110' : 'group-hover:scale-110'}`}
+          className={`w-full h-full object-cover transition-transform duration-700 ${isActive ? 'scale-105' : 'group-hover:scale-105'}`}
           referrerPolicy="no-referrer"
         />
         
