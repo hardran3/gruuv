@@ -449,7 +449,7 @@ export function useNostrStore(
     setTimeout(() => setActiveTasks(prev => prev.filter(t => t.id !== id)), 10000);
   }, [updateTask]);
 
-  const [libraryMode, setLibraryMode] = useState<'personal' | 'community'>('personal');
+  const [libraryMode, setLibraryMode] = useState<'personal' | 'community'>('community');
   const requestedProfilesRef = useRef<Set<string>>(new Set());
 
   // Inject local user profile into global cache immediately
