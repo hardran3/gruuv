@@ -396,6 +396,10 @@ function normalizeTitleForGrouping(title: string): string {
  */
 export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, userPubkey?: string): TrackGroup[] {
   const groups: TrackGroup[] = [];
+  
+  // Maps for O(1) lookups
+  const indexMap = new Map<string, TrackGroup>();
+  const titleMap = new Map<string, TrackGroup>();
 
   tracks.forEach(track => {
     const titleKey = normalizeTitleForGrouping(track.title);
@@ -403,29 +407,19 @@ export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, 
     const disc = parseTrackNum(track.discNumber || '1');
     const trackNum = parseTrackNum(track.trackNumber);
 
-    // Find if there is an existing group that matches
-    let match = groups.find(g => {
-      const gAlbumKey = normalizeTitleForGrouping(g.album || '');
-      
-      // If they belong to the same album
-      if (gAlbumKey === albumKey) {
-        // 1. Match by disc + track number if valid
-        if (trackNum > 0) {
-          const gDisc = parseTrackNum(g.discNumber || '1');
-          const gTrackNum = parseTrackNum(g.trackNumber);
-          if (gDisc === disc && gTrackNum === trackNum) {
-            return true;
-          }
-        }
-        
-        // 2. Match by normalized title
-        const gTitleKey = normalizeTitleForGrouping(g.title);
-        if (gTitleKey === titleKey) {
-          return true;
-        }
-      }
-      return false;
-    });
+    let match: TrackGroup | undefined;
+
+    // 1. Try to match by disc + track number if valid
+    if (trackNum > 0) {
+      const indexKey = `${albumKey}|${disc}|${trackNum}`;
+      match = indexMap.get(indexKey);
+    }
+
+    // 2. Try to match by normalized title
+    if (!match && titleKey) {
+      const titleLookupKey = `${albumKey}|${titleKey}`;
+      match = titleMap.get(titleLookupKey);
+    }
 
     if (!match) {
       match = {
@@ -442,6 +436,20 @@ export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, 
     }
 
     match.versions.push(track);
+
+    // Register/update both maps with this group to link different metadata variants
+    if (trackNum > 0) {
+      const indexKey = `${albumKey}|${disc}|${trackNum}`;
+      if (!indexMap.has(indexKey)) {
+        indexMap.set(indexKey, match);
+      }
+    }
+    if (titleKey) {
+      const titleLookupKey = `${albumKey}|${titleKey}`;
+      if (!titleMap.has(titleLookupKey)) {
+        titleMap.set(titleLookupKey, match);
+      }
+    }
   });
 
   groups.forEach(g => {
