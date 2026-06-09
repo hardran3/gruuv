@@ -116,7 +116,7 @@ export class ParserManager {
             mime: mimeTag ? mimeTag[1] : undefined,
             format: mimeTag ? mimeTag[1].split('/').pop() : looksLikeAudio?.[1],
             pubkey: pubkey,
-            sha256: hashTag ? hashTag[1] : undefined,
+            sha256: hashTag ? hashTag[1] : (urlTag[1] ? (urlTag[1].match(/\/([0-9a-fA-F]{64})(?:\.[^.]+)?$/i)?.[1]?.toLowerCase()) : undefined),
             image: sanitizeArtworkUrl(thumbTag ? thumbTag[1] : undefined),
             fallbackUrls: fallbackUrls.length > 0 ? fallbackUrls : undefined,
             source: 'nostr',

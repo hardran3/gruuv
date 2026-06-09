@@ -361,13 +361,22 @@ export class PublishManager {
     const allMirrorResults: Array<{ server: string; status: 'ok' | 'skipped' | 'failed'; message?: string }> = [];
 
     try {
-      if (track.url && track.sha256) {
-        const audioResults = await this.core.mirrorToAllBlossomServers(track.url, track.sha256, tempPrivKey, track.size);
+      let resolvedSha256 = track.sha256;
+      if (!resolvedSha256 && track.url) {
+        const hex64Match = track.url.match(/\/([0-9a-fA-F]{64})(?:\.[^.]+)?$/i);
+        if (hex64Match) {
+          resolvedSha256 = hex64Match[1].toLowerCase();
+          track.sha256 = resolvedSha256;
+        }
+      }
+
+      if (track.url && resolvedSha256) {
+        const audioResults = await this.core.mirrorToAllBlossomServers(track.url, resolvedSha256, tempPrivKey, track.size);
         allMirrorResults.push(...audioResults);
         
         audioResults.forEach(r => {
           if (r.status === 'ok' || (r.status === 'skipped' && r.message !== 'Source server')) {
-            fallbackAudioUrls.push(`${r.server}/${track.sha256}`);
+            fallbackAudioUrls.push(`${r.server}/${resolvedSha256}`);
           }
         });
       }
