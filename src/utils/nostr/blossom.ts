@@ -4,7 +4,19 @@ import { UploadReport } from '../../types';
 import type { NostrBlossomManager } from './index';
 
 export class BlossomManager {
+  // Simple in-memory cache of which strategy worked for a specific server host
+  private static capabilityCache: Map<string, { endpoint: string; method: 'PUT' | 'POST'; prefix: 'Nostr ' | 'Blossom ' }> = new Map();
+
   constructor(private core: NostrBlossomManager) {}
+
+  private getBaseHost(url: string): string {
+    try {
+      const u = new URL(url.startsWith('http') ? url : `https://${url}`);
+      return u.hostname.toLowerCase();
+    } catch {
+      return url.toLowerCase();
+    }
+  }
 
   public async fetchAndUploadToBlossom(url: string): Promise<string> {
     try {
@@ -48,7 +60,8 @@ export class BlossomManager {
       ['expiration', String(expiration)]
     ];
 
-    if (file) {
+    // For mirroring, we skip the size tag to avoid premature quota rejections from servers
+    if (file && operation !== 'mirror') {
       tags.push(['size', String(file.size)]);
       if (file.name) {
         const sanitizedName = file.name.replace(/[\\/]/g, '_');
@@ -267,54 +280,74 @@ export class BlossomManager {
     signal?: AbortSignal
   ): Promise<string> {
     const cleanServerUrl = targetServerUrl.replace(/\/+$/, '');
-    const mirrorUrl = `${cleanServerUrl}/mirror`;
+    const host = this.getBaseHost(cleanServerUrl);
 
-    const performRequest = async (method: 'PUT' | 'POST', prefix: 'Nostr ' | 'Blossom ') => {
-      const { header: authHeader } = await this.getBlossomAuthEventAndHeader(
-        'mirror',
-        sha256Hex,
-        cleanServerUrl,
-        size ? ({ size } as any) : undefined,
-        tempPrivKey,
-        method,
-        mirrorUrl
-      );
-      const header = authHeader.replace(/^Nostr /, prefix);
+    // Endpoint/Method candidates
+    const baseStrategies = [
+      { endpoint: `${cleanServerUrl}/mirror`, method: 'PUT' as const },
+      { endpoint: `${cleanServerUrl}/mirror`, method: 'POST' as const },
+      { endpoint: `${cleanServerUrl}/media/mirror`, method: 'PUT' as const },
+      { endpoint: `${cleanServerUrl}/media/mirror`, method: 'POST' as const }
+    ];
 
-      const headers: Record<string, string> = {
-        'Authorization': header,
-        'Content-Type': 'application/json'
-      };
+    // Priority strategies: use cached success if we have it
+    const cached = BlossomManager.capabilityCache.get(host);
+    const sortedStrategies = cached 
+      ? [cached, ...baseStrategies.filter(s => s.endpoint !== cached.endpoint || s.method !== cached.method)]
+      : baseStrategies;
 
-      const response = await fetch(mirrorUrl, {
-        method,
-        headers,
-        body: JSON.stringify({ url: sourceUrl }),
-        signal
-      });
-      
-      if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(`HTTP ${response.status}: ${errText}`);
-      }
-      
-      const json = await response.json();
-      return json.url || `${cleanServerUrl}/${json.sha256}`;
-    };
+    let lastError: any = null;
 
-    try {
-      return await performRequest('PUT', 'Nostr ');
-    } catch (err: any) {
-      try {
-        return await performRequest('PUT', 'Blossom ');
-      } catch (err2: any) {
+    for (const strategy of sortedStrategies) {
+      // For each endpoint/method, try both auth prefixes
+      const prefixes: Array<'Nostr ' | 'Blossom '> = cached?.prefix 
+        ? [cached.prefix, cached.prefix === 'Nostr ' ? 'Blossom ' : 'Nostr ']
+        : ['Nostr ', 'Blossom '];
+
+      for (const prefix of prefixes) {
         try {
-          return await performRequest('POST', 'Nostr ');
-        } catch (err3: any) {
-          throw new Error(`Mirror failed on all strategies: ${err3?.message || err3}`);
+          const { header: authHeader } = await this.getBlossomAuthEventAndHeader(
+            'mirror',
+            sha256Hex,
+            cleanServerUrl,
+            size ? ({ size } as any) : undefined,
+            tempPrivKey,
+            strategy.method,
+            strategy.endpoint
+          );
+          const header = authHeader.replace(/^Nostr /, prefix);
+
+          const headers: Record<string, string> = {
+            'Authorization': header,
+            'Content-Type': 'application/json'
+          };
+          if (sha256Hex) headers['X-SHA-256'] = sha256Hex;
+
+          const response = await fetch(strategy.endpoint, {
+            method: strategy.method,
+            headers,
+            body: JSON.stringify({ url: sourceUrl }),
+            signal
+          });
+          
+          if (response.ok) {
+            const json = await response.json();
+            // Cache this successful strategy for this server
+            BlossomManager.capabilityCache.set(host, { endpoint: strategy.endpoint, method: strategy.method, prefix });
+            return json.url || `${cleanServerUrl}/${json.sha256 || sha256Hex}`;
+          }
+
+          const errText = await response.text();
+          throw new Error(`HTTP ${response.status}: ${errText}`);
+        } catch (err: any) {
+          lastError = err;
+          if (err.name === 'AbortError') throw err;
+          // Continue to next strategy for common Blossom errors (401, 404, 405)
         }
       }
     }
+
+    throw new Error(`Mirror failed on all strategies for ${cleanServerUrl}: ${lastError?.message || lastError}`);
   }
 
   public async mirrorToAllBlossomServers(
@@ -323,22 +356,11 @@ export class BlossomManager {
     tempPrivKey?: string,
     size?: number
   ): Promise<Array<{ server: string; status: 'ok' | 'skipped' | 'failed'; message?: string }>> {
-    const defaultServers = DEFAULT_BLOSSOM_SERVERS;
-    const userServers = this.core.connectionSettings.blossomServers || [];
-    const allServers = Array.from(new Set([...defaultServers, ...userServers]));
+    const allServers = this.getAllBlossomServers();
     
     if (allServers.length === 0) return [];
 
-    const withTimeout = <T>(promise: Promise<T>, ms: number, defaultValue: T): Promise<T> => {
-      let timeoutId: any;
-      const timeoutPromise = new Promise<T>((resolve) => {
-        timeoutId = setTimeout(() => resolve(defaultValue), ms);
-      });
-      return Promise.race([promise, timeoutPromise]).then((res) => {
-        clearTimeout(timeoutId);
-        return res;
-      });
-    };
+    console.log(`[Mirror] Initiating multi-server mirror for ${sha256Hex.slice(0, 8)}... (Source: ${sourceUrl})`);
 
     const mirrorPromises = allServers.map(async (server) => {
       const cleanServer = server.replace(/\/+$/, '');
@@ -347,34 +369,65 @@ export class BlossomManager {
       try {
         const sourceUrlObj = new URL(ensureProtocol(sourceUrl));
         const targetServerObj = new URL(ensureProtocol(cleanServer));
-        const sourceHost = sourceUrlObj.hostname.toLowerCase();
-        const targetHost = targetServerObj.hostname.toLowerCase();
         
-        if (sourceHost === targetHost || sourceHost.endsWith('.' + targetHost) || targetHost.endsWith('.' + sourceHost)) {
+        // Robust origin comparison
+        const getBaseHost = (hostname: string) => {
+          const parts = hostname.toLowerCase().split('.');
+          if (parts.length > 2 && parts[0].length >= 50) parts.shift(); // Handle pubkey subdomains
+          return parts.join('.');
+        };
+
+        const sourceHost = getBaseHost(sourceUrlObj.hostname);
+        const targetHost = getBaseHost(targetServerObj.hostname);
+        
+        if (sourceHost === targetHost) {
+          console.log(`[Mirror] Skipping ${cleanServer}: Already the source server.`);
           return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
         }
       } catch (e) {
         if (sourceUrl.toLowerCase().includes(cleanServer.toLowerCase().replace(/^https?:\/\//, ''))) {
+          console.log(`[Mirror] Skipping ${cleanServer}: Already the source server (fallback match).`);
           return { server: cleanServer, status: 'skipped' as const, message: 'Source server' };
         }
+      }
+
+      // Optimization: Mandated HEAD check
+      const headController = new AbortController();
+      let headTimeout = setTimeout(() => headController.abort(), 3500);
+      try {
+        const headCheck = await fetch(`${cleanServer}/${sha256Hex}`, { method: 'HEAD', signal: headController.signal });
+        clearTimeout(headTimeout);
+        if (headCheck.ok) {
+          console.log(`[Mirror] Skipping ${cleanServer}: Already exists.`);
+          return { server: cleanServer, status: 'skipped' as const, message: 'Already exists' };
+        }
+      } catch (e) {
+        clearTimeout(headTimeout);
       }
 
       // Send mirror request directly — servers handle duplicates gracefully
       const mirrorController = new AbortController();
       let mirrorTimeout = setTimeout(() => mirrorController.abort(), 25000);
       try {
+        console.log(`[Mirror] Attempting mirror to ${cleanServer}...`);
         await this.mirrorToBlossom(cleanServer, sourceUrl, sha256Hex, tempPrivKey, size, mirrorController.signal);
         clearTimeout(mirrorTimeout);
+        console.log(`[Mirror] Successfully mirrored to ${cleanServer}`);
         return { server: cleanServer, status: 'ok' as const };
       } catch (mirrorErr: any) {
         clearTimeout(mirrorTimeout);
         if (mirrorErr.name === 'AbortError') {
+          console.warn(`[Mirror] Failed ${cleanServer}: Request timeout (25s)`);
           return { server: cleanServer, status: 'failed' as const, message: 'Mirror request timeout' };
         }
+        console.warn(`[Mirror] Failed ${cleanServer}: ${mirrorErr?.message || mirrorErr}`);
         return { server: cleanServer, status: 'failed' as const, message: mirrorErr?.message || String(mirrorErr) };
       }
     });
 
-    return await Promise.all(mirrorPromises);
+    const results = await Promise.all(mirrorPromises);
+    const successCount = results.filter(r => r.status === 'ok').length;
+    console.log(`[Mirror] Batch complete for ${sha256Hex.slice(0, 8)}. Success: ${successCount}/${allServers.length}`);
+    return results;
   }
 }

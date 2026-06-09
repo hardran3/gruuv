@@ -125,7 +125,7 @@ export class NostrBlossomManager {
       useExtensionIfAvailable: true,
       cacheMode: 'all',
       audioSettings: { qualityMode: 'normal', autoMp3Bitrate: 320 },
-      paranoiaMode: true
+      paranoiaMode: false
     };
   }
 
