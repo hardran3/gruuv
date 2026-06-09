@@ -195,6 +195,7 @@ const Explore = memo(function Explore({
     if (albums.length === 0) return [];
     const artistMap = new Map<string, { name: string; image: string; latest: number; count: number; images: string[] }>();
     albums.forEach(album => {
+      if (!album.artist || album.artist.toLowerCase().trim() === 'various artists') return;
       const existing = artistMap.get(album.artist);
       if (!existing) {
         artistMap.set(album.artist, {
