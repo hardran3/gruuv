@@ -350,6 +350,13 @@ export function findAlbumMetadataVariants(album: AlbumGroup, allAlbums: AlbumGro
   return variants.sort((a, b) => b.lastUpdated - a.lastUpdated);
 }
 
+function cleanTrackNumber(val: string | undefined): string | undefined {
+  if (!val) return undefined;
+  const cleaned = val.toString().split('/')[0].trim();
+  const parsed = parseInt(cleaned, 10);
+  return isNaN(parsed) ? cleaned : parsed.toString();
+}
+
 function parseTrackNum(val: string | undefined): number {
   if (!val) return 0;
   const cleaned = val.toString().split('/')[0].trim();
@@ -364,6 +371,19 @@ function normalizeTitleForGrouping(title: string): string {
   t = t.replace(/\.(mp3|flac|wav|m4a|ogg|aac|aiff)$/, '');
   // Remove leading track numbers (e.g. "01 - ", "1. ", "01 ")
   t = t.replace(/^\d+[\s.-]+/, '');
+  
+  // Remove common parenthetical metadata like (feat. ...), (remastered), [feat. ...], etc.
+  t = t.replace(/\s*[([].*?(?:feat|featuring|remaster|single|album|live|acoustic|version|mix|edit).*?[\])]/gi, '');
+  
+  // Also remove free-standing "feat. ..." or "- remastered" outside parentheses
+  t = t.replace(/\s+feat\.?\s+.*/gi, '');
+  t = t.replace(/\s+featuring\s+.*/gi, '');
+  t = t.replace(/[\s.-]+remastered.*/gi, '');
+  t = t.replace(/[\s.-]+remaster.*/gi, '');
+  t = t.replace(/[\s.-]+single\s+version.*/gi, '');
+  t = t.replace(/[\s.-]+acoustic.*/gi, '');
+  t = t.replace(/[\s.-]+live.*/gi, '');
+  
   // Remove all non-alphanumeric characters (including spaces) for bulletproof matching
   t = t.replace(/[^\w]/g, '');
   return t;
@@ -376,18 +396,36 @@ function normalizeTitleForGrouping(title: string): string {
  */
 export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, userPubkey?: string): TrackGroup[] {
   const groups: TrackGroup[] = [];
-  const versionMap = new Map<string, TrackGroup>();
 
   tracks.forEach(track => {
-    // Aggressively normalize the title. Within a single album group, 
-    // tracks with the exact same normalized title are almost certainly the same song.
     const titleKey = normalizeTitleForGrouping(track.title);
-    
-    // Include the album name in the key in case this function is called on a flat list of tracks
     const albumKey = normalizeTitleForGrouping(track.album || '');
-    const key = `${albumKey}|${titleKey}`;
+    const disc = parseTrackNum(track.discNumber || '1');
+    const trackNum = parseTrackNum(track.trackNumber);
 
-    let match = versionMap.get(key);
+    // Find if there is an existing group that matches
+    let match = groups.find(g => {
+      const gAlbumKey = normalizeTitleForGrouping(g.album || '');
+      
+      // If they belong to the same album
+      if (gAlbumKey === albumKey) {
+        // 1. Match by disc + track number if valid
+        if (trackNum > 0) {
+          const gDisc = parseTrackNum(g.discNumber || '1');
+          const gTrackNum = parseTrackNum(g.trackNumber);
+          if (gDisc === disc && gTrackNum === trackNum) {
+            return true;
+          }
+        }
+        
+        // 2. Match by normalized title
+        const gTitleKey = normalizeTitleForGrouping(g.title);
+        if (gTitleKey === titleKey) {
+          return true;
+        }
+      }
+      return false;
+    });
 
     if (!match) {
       match = {
@@ -401,7 +439,6 @@ export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, 
         bestVersion: track // Temporary
       };
       groups.push(match);
-      versionMap.set(key, match);
     }
 
     match.versions.push(track);
@@ -417,9 +454,17 @@ export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, 
     if (!bestClone.trackNumber) {
       bestClone.trackNumber = g.versions.find(v => v.trackNumber)?.trackNumber;
     }
+    if (bestClone.trackNumber) {
+      bestClone.trackNumber = cleanTrackNumber(bestClone.trackNumber);
+    }
+    
     if (!bestClone.discNumber) {
       bestClone.discNumber = g.versions.find(v => v.discNumber)?.discNumber;
     }
+    if (bestClone.discNumber) {
+      bestClone.discNumber = cleanTrackNumber(bestClone.discNumber);
+    }
+
     if (!bestClone.year) {
       bestClone.year = g.versions.find(v => v.year)?.year;
     }
@@ -446,6 +491,11 @@ export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, 
     if (!bestClone.album || bestClone.album === 'Single' || bestClone.album === 'Unknown Album') {
       const betterAlbum = g.versions.find(v => v.album && v.album !== 'Single' && v.album !== 'Unknown Album')?.album;
       if (betterAlbum) bestClone.album = betterAlbum;
+    }
+
+    if (!bestClone.title || bestClone.title === 'Unknown Song') {
+      const betterTitle = g.versions.find(v => v.title && v.title !== 'Unknown Song')?.title;
+      if (betterTitle) bestClone.title = betterTitle;
     }
     
     best = bestClone;
@@ -625,8 +675,8 @@ export const mergeTracks = (existing: Track, incoming: Track, currentPubkey: str
   const albumArtist = base.albumArtist || existing.albumArtist || incoming.albumArtist;
   const genre = base.genre || existing.genre || incoming.genre;
   const year = base.year || existing.year || incoming.year;
-  const trackNumber = base.trackNumber || existing.trackNumber || incoming.trackNumber;
-  const discNumber = base.discNumber || existing.discNumber || incoming.discNumber;
+  const trackNumber = cleanTrackNumber(base.trackNumber || existing.trackNumber || incoming.trackNumber);
+  const discNumber = cleanTrackNumber(base.discNumber || existing.discNumber || incoming.discNumber);
   const sha256 = base.sha256 || existing.sha256 || incoming.sha256;
   
   const duration = (base.duration !== 240) ? base.duration :
