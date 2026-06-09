@@ -402,6 +402,43 @@ export function useNostrStore(
     initialize();
   }, [userProfile?.pubkey, scheduleBatchUpdate]);
 
+  const dripTimerRef = useRef<number | null>(null);
+  const targetTracksRef = useRef<Track[]>([]);
+  const targetAlbumsRef = useRef<AlbumGroup[]>([]);
+
+  const processDrip = useCallback(() => {
+    if (targetTracksRef.current.length === 0 && targetAlbumsRef.current.length === 0) {
+      dripTimerRef.current = null;
+      return;
+    }
+
+    const CHUNK_SIZE = 500;
+    
+    if (targetTracksRef.current.length > 0) {
+      const nextBatch = targetTracksRef.current.slice(0, CHUNK_SIZE);
+      targetTracksRef.current = targetTracksRef.current.slice(CHUNK_SIZE);
+      
+      setTracksState(prev => {
+        const next = [...prev, ...nextBatch];
+        tracksRef.current = next;
+        return next;
+      });
+    }
+
+    if (targetAlbumsRef.current.length > 0) {
+      const nextBatch = targetAlbumsRef.current.slice(0, Math.ceil(CHUNK_SIZE / 5));
+      targetAlbumsRef.current = targetAlbumsRef.current.slice(Math.ceil(CHUNK_SIZE / 5));
+      
+      setAlbums(prev => [...prev, ...nextBatch]);
+    }
+
+    if (targetTracksRef.current.length > 0 || targetAlbumsRef.current.length > 0) {
+      dripTimerRef.current = window.requestAnimationFrame(processDrip);
+    } else {
+      dripTimerRef.current = null;
+    }
+  }, []);
+
   // Merge Worker
   useEffect(() => {
     const worker = new Worker(new URL('../workers/merge.worker.ts', import.meta.url), { type: 'module' });
@@ -409,9 +446,37 @@ export function useNostrStore(
     worker.onmessage = (e: MessageEvent) => {
       const { type, mergedTracks, albums: ma, topTracks: mtt } = e.data;
       if (type === 'merged') {
-        setTracks(mergedTracks);
-        if (ma) setAlbums(ma);
+        // High priority: Top tracks are small, set them immediately
         if (mtt) setTopTracks(mtt);
+
+        // Low priority: Drip-feed the massive tracks and albums arrays
+        if (mergedTracks) {
+          // If this is the FIRST batch, set it immediately for perceived speed
+          if (tracksRef.current.length === 0) {
+            setTracksState(mergedTracks);
+            tracksRef.current = mergedTracks;
+            if (ma) setAlbums(ma);
+          } else {
+            // Find what is actually NEW since our current state
+            const currentIds = new Set(tracksRef.current.map(t => t.id));
+            const newOnly = mergedTracks.filter((t: Track) => !currentIds.has(t.id));
+            
+            if (newOnly.length > 0) {
+              targetTracksRef.current = [...targetTracksRef.current, ...newOnly];
+              
+              if (ma) {
+                const currentAlbumIds = new Set(albums.map(a => a.id));
+                const newAlbumsOnly = ma.filter((a: AlbumGroup) => !currentAlbumIds.has(a.id));
+                targetAlbumsRef.current = [...targetAlbumsRef.current, ...newAlbumsOnly];
+              }
+
+              if (!dripTimerRef.current) {
+                dripTimerRef.current = window.requestAnimationFrame(processDrip);
+              }
+            }
+          }
+        }
+
         isWorkerBusyRef.current = false;
         if (pendingWorkerBatchRef.current.length > 0) {
           const next = [...pendingWorkerBatchRef.current];
@@ -421,8 +486,11 @@ export function useNostrStore(
         }
       }
     };
-    return () => worker.terminate();
-  }, [userProfile?.pubkey, connectionSettings.audioSettings]);
+    return () => {
+      worker.terminate();
+      if (dripTimerRef.current) window.cancelAnimationFrame(dripTimerRef.current);
+    };
+  }, [userProfile?.pubkey, connectionSettings.audioSettings, processDrip, albums]);
 
   // Task Management
   const updateTask = useCallback((taskId: string, updates: Partial<ActivityTask>) => {
