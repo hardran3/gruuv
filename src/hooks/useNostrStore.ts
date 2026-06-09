@@ -273,18 +273,11 @@ export function useNostrStore(
 
   const batchTimerRef = useRef<NodeJS.Timeout | null>(null);
   const scheduleBatchUpdate = useCallback(() => {
-    const pendingCount = pendingTracksRef.current.length + pendingPlaylistsRef.current.length + pendingStatusesRef.current.length + Object.keys(pendingProfilesRef.current).length + Object.keys(pendingGlobalFollowsRef.current).length;
-    if (pendingCount >= 500) {
-      if (batchTimerRef.current) {
-        clearTimeout(batchTimerRef.current);
-        batchTimerRef.current = null;
-      }
-      flushBatchUpdates();
-    } else if (!batchTimerRef.current) {
+    if (!batchTimerRef.current) {
       batchTimerRef.current = setTimeout(() => {
         batchTimerRef.current = null;
         flushBatchUpdates();
-      }, 500);
+      }, 1000);
     }
   }, [flushBatchUpdates]);
 

@@ -44,6 +44,7 @@ export class NostrBlossomManager {
   public seenEventIds: Set<string> = new Set();
   public messageQueue: string[] = [];
   public isProcessingQueue: boolean = false;
+  public recentlyPublishedIds: Set<string> = new Set();
 
   public blossom: BlossomManager;
   public parser: ParserManager;
@@ -342,7 +343,7 @@ export class NostrBlossomManager {
           console.warn('Failed to handle relay message:', e);
         }
       }
-      await new Promise(resolve => setTimeout(resolve, 0));
+      await new Promise(resolve => setTimeout(resolve, 50));
     }
     this.isProcessingQueue = false;
   }
@@ -416,7 +417,7 @@ export class NostrBlossomManager {
   public deleteEvent(e: string, r?: string) { return this.publish.deleteEvent(e, r); }
   public updateTrack(o: Track, t: any, a: any) { return this.publish.updateTrack(o, t, a); }
   public softDeleteTrack(t: Track, a: any) { return this.publish.softDeleteTrack(t, a); }
-  public publishTrack(t: any, a: any, u?: UploadReport, k?: string) { return this.publish.publishTrack(t, a, u, k); }
+  public publishTrack(t: any, a: any, u?: UploadReport, k?: string, skipMirror?: boolean) { return this.publish.publishTrack(t, a, u, k, skipMirror); }
   public publishPlaylist(p: Playlist, t?: Track[]) { return this.publish.publishPlaylist(p, t); }
   public deletePlaylist(p: Playlist) { return this.publish.deletePlaylist(p); }
   public publishStationPlaylist(q: Track[], t: string, r: string) { return this.publish.publishStationPlaylist(q, t, r); }

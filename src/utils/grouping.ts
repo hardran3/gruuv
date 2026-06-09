@@ -243,8 +243,7 @@ export function findTrackMetadataVariants(track: Track, allTracks: Track[]): Tra
   const seenIds = new Set<string>();
 
   const targetSha = track.sha256;
-  const targetTitle = (track.title || '').toLowerCase().trim();
-  const targetArtist = (track.artist || '').toLowerCase().trim();
+  const targetTitle = normalizeTitleForGrouping(track.title);
 
   allTracks.forEach(t => {
     if (seenIds.has(t.id)) return;
@@ -256,13 +255,9 @@ export function findTrackMetadataVariants(track: Track, allTracks: Track[]): Tra
     if (targetSha && t.sha256 === targetSha) {
       isMatch = true;
     } 
-    // 2. Semantic match (Title + Artist) - only if we have enough info
-    else if (targetTitle.length > 1 && targetArtist.length > 1) {
-      const otherTitle = (t.title || '').toLowerCase().trim();
-      const otherArtist = (t.artist || '').toLowerCase().trim();
-      if (otherTitle === targetTitle && otherArtist === targetArtist) {
-        isMatch = true;
-      }
+    // 2. Semantic match (Normalized Title)
+    else if (targetTitle && normalizeTitleForGrouping(t.title) === targetTitle) {
+      isMatch = true;
     }
 
     if (isMatch) {

@@ -5,9 +5,38 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Track, NostrProfile } from '../types';
-import { nostrClient } from '../utils/nostr';
+import { nostrClient, bytesToHex } from '../utils/nostr';
+import { generateSecretKey, getPublicKey, finalizeEvent } from 'nostr-tools/pure';
+import { getAllTracks, getTracksBySHA256 } from '../utils/db';
 
 export type AuthorityMode = 'local' | 'guest';
+
+const getPlayableUrl = (track: Track): string => {
+  const isForeignBlob = (url: string): boolean => {
+    if (url.startsWith('blob:')) {
+      try {
+        const parsed = new URL(url.replace(/^blob:/, ''));
+        return parsed.origin !== window.location.origin;
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  if (!isForeignBlob(track.url)) {
+    return track.url;
+  }
+
+  if (track.fallbackUrls && track.fallbackUrls.length > 0) {
+    const httpFallback = track.fallbackUrls.find(url => url.startsWith('http') && !url.startsWith('blob:'));
+    if (httpFallback) {
+      return httpFallback;
+    }
+  }
+
+  return track.url;
+};
 
 export function useAudioEngine(userProfile: NostrProfile | null) {
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
@@ -24,6 +53,14 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
   const [authorityMode, setAuthorityMode] = useState<AuthorityMode>('local');
   const [isLive, setIsLive] = useState(false);
+
+  // Refs for tracking background mirroring and current track state
+  const mirrorAttemptsRef = useRef<Set<string>>(new Set());
+  const currentTrackRef = useRef<Track | null>(null);
+
+  useEffect(() => {
+    currentTrackRef.current = currentTrack;
+  }, [currentTrack]);
 
   // Refs for audio elements and preloading
   const audioRef = useRef<HTMLAudioElement>(new Audio());
@@ -46,11 +83,12 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       URL.revokeObjectURL(blobUrlCacheRef.current);
       blobUrlCacheRef.current = null;
     }
+    const playableUrl = getPlayableUrl(track);
     try {
-      audioRef.current.src = track.url;
+      audioRef.current.src = playableUrl;
     } catch (e) {
       console.error("Audio source load failed:", e);
-      audioRef.current.src = track.url;
+      audioRef.current.src = playableUrl;
     }
   }, []);
 
@@ -84,9 +122,10 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     const nextTrack = queue[nextIndex];
     if (!nextTrack) return;
 
+    const nextTrackUrl = getPlayableUrl(nextTrack);
     try {
-      if (preloadAudioRef.current.src !== nextTrack.url) {
-        preloadAudioRef.current.src = nextTrack.url;
+      if (preloadAudioRef.current.src !== nextTrackUrl) {
+        preloadAudioRef.current.src = nextTrackUrl;
         preloadAudioRef.current.load();
         console.log(`[Pre-buffer] Prefetching: "${nextTrack.title}"`);
       }
@@ -471,6 +510,126 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       }
       setIsPlaying(true);
       setPlaybackSessionId(s => s + 1);
+
+      // Trigger background mirror only on successful play and if not already attempted in this session
+      const trackToMirror = currentTrackRef.current;
+      if (trackToMirror && trackToMirror.sha256 && !mirrorAttemptsRef.current.has(trackToMirror.sha256)) {
+        mirrorAttemptsRef.current.add(trackToMirror.sha256);
+        (async () => {
+          try {
+            const copies = (await getTracksBySHA256(trackToMirror.sha256)).filter(t => !t.deleted);
+            
+            const getHostOrigin = (urlStr?: string): string | null => {
+              if (!urlStr) return null;
+              try {
+                const parsed = new URL(urlStr);
+                const hostLower = parsed.hostname.toLowerCase();
+                if (hostLower.includes('blossom.band')) return 'https://blossom.band';
+                if (hostLower.includes('azzamo.media')) return 'https://blossom.azzamo.media';
+                const parts = parsed.hostname.split('.');
+                if (parts.length > 2 && parts[0].length >= 50) {
+                  parts.shift();
+                  parsed.hostname = parts.join('.');
+                }
+                return `${parsed.protocol}//${parsed.host}`;
+              } catch {
+                return null;
+              }
+            };
+
+            const uniqueHosts = new Set<string>();
+            copies.forEach(t => {
+              const primaryOrigin = getHostOrigin(t.url);
+              if (primaryOrigin) uniqueHosts.add(primaryOrigin.toLowerCase().trim());
+              if (t.fallbackUrls) {
+                t.fallbackUrls.forEach(url => {
+                  const origin = getHostOrigin(url);
+                  if (origin) uniqueHosts.add(origin.toLowerCase().trim());
+                });
+              }
+            });
+
+            if (uniqueHosts.size <= 2) {
+              console.log(`[Mirror] Track "${trackToMirror.title}" has ${uniqueHosts.size} unique hosting servers (<= 2 tolerance) and started playing. Initiating background mirror using a fresh key...`);
+              
+              const skBytes = generateSecretKey();
+              const freshPrivKeyHex = bytesToHex(skBytes);
+              const freshPubkeyHex = getPublicKey(skBytes);
+              
+              const playableUrl = getPlayableUrl(trackToMirror);
+              const results = await nostrClient.mirrorToAllBlossomServers(
+                playableUrl,
+                trackToMirror.sha256,
+                freshPrivKeyHex,
+                trackToMirror.size
+              );
+              console.log(`[Mirror] Completed background mirror for "${trackToMirror.title}":`, results);
+
+              // Copy metadata into a new Nostr Kind 36787 event signed by the fresh throwaway key
+              const timestamp = Math.floor(Date.now() / 1000);
+              
+              // Build the metadata tags
+              const tags: string[][] = [
+                ['d', trackToMirror.dTag || `track-${Math.random().toString(36).substring(2, 11)}`],
+                ['url', playableUrl],
+                ['title', trackToMirror.title],
+                ['artist', trackToMirror.artist],
+                ['album', trackToMirror.album],
+                ['duration', String(trackToMirror.duration)],
+                ['alt', `Song: ${trackToMirror.title} - ${trackToMirror.artist}`],
+                ['t', 'music'],
+                ['t', 'gruuv']
+              ];
+              
+              if (trackToMirror.size) tags.push(['size', String(trackToMirror.size)]);
+              if (trackToMirror.sha256) tags.push(['x', trackToMirror.sha256]);
+              if (trackToMirror.image) tags.push(['image', trackToMirror.image]);
+              if (trackToMirror.mime) tags.push(['m', trackToMirror.mime]);
+              if (trackToMirror.bitrate) tags.push(['bitrate', String(trackToMirror.bitrate)]);
+              if (trackToMirror.genre) {
+                tags.push(['genre', trackToMirror.genre]);
+                tags.push(['t', trackToMirror.genre.toLowerCase()]);
+              }
+              if (trackToMirror.trackNumber) tags.push(['track_number', String(trackToMirror.trackNumber)]);
+              if (trackToMirror.discNumber) tags.push(['disc_number', String(trackToMirror.discNumber)]);
+              if (trackToMirror.year) tags.push(['released', `${trackToMirror.year}-01-01`]);
+              
+              const formatMatch = playableUrl.match(/\.([^.]+)$/);
+              const determinedFormat = trackToMirror.format || (formatMatch ? formatMatch[1].toLowerCase() : 'mp3');
+              tags.push(['format', determinedFormat]);
+              
+              // Add fallback tags for all successful/existing mirrors
+              const sourceOrigin = getHostOrigin(trackToMirror.url);
+              results.forEach(r => {
+                if (r.status === 'ok' || r.status === 'skipped') {
+                  const mirrorUrl = `${r.server.replace(/\/+$/, '')}/${trackToMirror.sha256}`;
+                  if (mirrorUrl.toLowerCase().trim() !== trackToMirror.url.toLowerCase().trim()) {
+                    const fallbackOrigin = getHostOrigin(mirrorUrl);
+                    if (sourceOrigin && fallbackOrigin && sourceOrigin.toLowerCase().trim() === fallbackOrigin.toLowerCase().trim()) {
+                      return;
+                    }
+                    tags.push(['fallback', mirrorUrl]);
+                  }
+                }
+              });
+
+              const rawEvent = {
+                kind: 36787,
+                created_at: timestamp,
+                content: `${trackToMirror.artist} - ${trackToMirror.title}`,
+                pubkey: freshPubkeyHex,
+                tags: tags
+              };
+
+              const signedEvent = finalizeEvent(rawEvent, skBytes);
+              const report = await nostrClient.publishWithConfirmation(signedEvent);
+              console.log(`[Mirror] Published mirrored track event under fresh pubkey ${freshPubkeyHex}:`, report);
+            }
+          } catch (err) {
+            console.error(`[Mirror] Background mirror/publish failed for "${trackToMirror.title}":`, err);
+          }
+        })();
+      }
     };
 
     const onPause = () => {

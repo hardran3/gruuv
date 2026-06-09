@@ -34,8 +34,7 @@ export class BlossomManager {
     file?: { name: string; type: string; size: number },
     tempPrivKey?: string,
     method?: string,
-    fullUrl?: string,
-    sourceUrl?: string
+    fullUrl?: string
   ): Promise<{ header: string; event: any }> {
     const timestamp = Math.floor(Date.now() / 1000);
     const expiration = timestamp + 3600;
@@ -79,14 +78,10 @@ export class BlossomManager {
     if (fullUrl) {
       tags.push(['u', fullUrl]);
     }
-    if (operation === 'mirror' && sourceUrl) {
-      tags.push(['source', sourceUrl]);
-      tags.push(['url', sourceUrl]);
-    }
 
     let contentStr = `Uploading ${sha256Hex || 'blob'}`;
     if (operation === 'delete') contentStr = `Delete Blossom blob`;
-    if (operation === 'mirror') contentStr = `Mirroring to Blossom`;
+    if (operation === 'mirror') contentStr = `Uploading ${sha256Hex || 'blob'}`;
 
     const authEvent = {
       kind: 24242,
@@ -184,44 +179,60 @@ export class BlossomManager {
 
       for (const prefix of ['Nostr ', 'Blossom ']) {
         const currentHeader = authHeader.replace(/^Nostr /, prefix);
-        try {
-          console.log(`Attempting ${strategy.method} to ${strategy.endpoint} with auth prefix "${prefix}"...`);
-          result = await uploadWithXHR(
-            strategy.endpoint,
-            strategy.method,
-            file,
-            {
-              'Authorization': currentHeader,
-              'Content-Type': file.type || 'application/octet-stream',
-              'X-SHA-256': sha256Hex
-            },
-            onProgress
-          );
-          uploadSuccess = true;
-          break;
-        } catch (err: any) {
-          const status = err?.message?.match(/status (\d+)/)?.[1];
-          console.warn(`${strategy.method} to ${strategy.endpoint} with prefix "${prefix}" failed: Status ${status || 'unknown'}`);
-          lastError = err;
+        let retries = 0;
+        const maxRetries = 3;
+        while (retries <= maxRetries) {
+          try {
+            console.log(`Attempting ${strategy.method} to ${strategy.endpoint} with auth prefix "${prefix}"...`);
+            result = await uploadWithXHR(
+              strategy.endpoint,
+              strategy.method,
+              file,
+              {
+                'Authorization': currentHeader,
+                'Content-Type': file.type || 'application/octet-stream',
+                'X-SHA-256': sha256Hex
+              },
+              onProgress
+            );
+            uploadSuccess = true;
+            break;
+          } catch (err: any) {
+            const status = err?.message?.match(/status (\d+)/)?.[1];
+            console.warn(`${strategy.method} to ${strategy.endpoint} with prefix "${prefix}" failed: Status ${status || 'unknown'}`);
+            lastError = err;
 
-          if (status === '413' || status === '415') {
-            throw new Error(`Server policy rejection: ${status === '413' ? 'File too large' : 'Unsupported file type'}`);
-          }
+            if (status === '429') {
+              retries++;
+              if (retries <= maxRetries) {
+                const backoffMs = Math.pow(3, retries) * 1000;
+                console.warn(`Rate limited (429) by ${cleanServerUrl}. Retrying in ${backoffMs}ms (attempt ${retries}/${maxRetries})...`);
+                await new Promise(r => setTimeout(r, backoffMs));
+                continue;
+              }
+            }
 
-          if (status === '404') {
-            console.log(`Endpoint ${strategy.endpoint} not found, skipping other auth variants.`);
-            break; 
-          }
+            if (status === '413' || status === '415') {
+              throw new Error(`Server policy rejection: ${status === '413' ? 'File too large' : 'Unsupported file type'}`);
+            }
 
-          if (status === '401' || status === '403') {
-            strategyHasAuthFailure = true;
-          }
+            if (status === '404') {
+              console.log(`Endpoint ${strategy.endpoint} not found, skipping other auth variants.`);
+              break; 
+            }
 
-          if (!status) {
-            // Throw immediately if there's a connection/CORS/network error, as trying other strategies/variants on this host will also fail.
-            throw new Error(`Network/CORS connection failed: ${err?.message || err}`);
+            if (status === '401' || status === '403') {
+              strategyHasAuthFailure = true;
+            }
+
+            if (!status) {
+              // Throw immediately if there's a connection/CORS/network error, as trying other strategies/variants on this host will also fail.
+              throw new Error(`Network/CORS connection failed: ${err?.message || err}`);
+            }
+            break;
           }
         }
+        if (uploadSuccess) break;
       }
 
       if (strategyHasAuthFailure && !uploadSuccess) {
@@ -259,15 +270,14 @@ export class BlossomManager {
     const mirrorUrl = `${cleanServerUrl}/mirror`;
 
     const performRequest = async (method: 'PUT' | 'POST', prefix: 'Nostr ' | 'Blossom ') => {
-      const { header: authHeader, event: authEvent } = await this.getBlossomAuthEventAndHeader(
+      const { header: authHeader } = await this.getBlossomAuthEventAndHeader(
         'mirror',
         sha256Hex,
         cleanServerUrl,
         size ? ({ size } as any) : undefined,
         tempPrivKey,
         method,
-        mirrorUrl,
-        sourceUrl
+        mirrorUrl
       );
       const header = authHeader.replace(/^Nostr /, prefix);
 
@@ -276,14 +286,10 @@ export class BlossomManager {
         'Content-Type': 'application/json'
       };
 
-      if (sha256Hex) {
-        headers['X-SHA-256'] = sha256Hex;
-      }
-
       const response = await fetch(mirrorUrl, {
         method,
         headers,
-        body: JSON.stringify({ url: sourceUrl, event: authEvent }),
+        body: JSON.stringify({ url: sourceUrl }),
         signal
       });
       
@@ -353,27 +359,7 @@ export class BlossomManager {
         }
       }
 
-      // Step 1: Run HEAD check with a fast 3.5s timeout abort controller.
-      const headController = new AbortController();
-      let headTimeout = setTimeout(() => headController.abort(), 3500);
-      try {
-        const headCheck = await fetch(`${cleanServer}/${sha256Hex}`, { 
-          method: 'HEAD',
-          signal: headController.signal 
-        });
-        clearTimeout(headTimeout);
-        if (headCheck.ok) {
-          return { server: cleanServer, status: 'skipped' as const, message: 'Already exists' };
-        }
-      } catch (e: any) {
-        clearTimeout(headTimeout);
-        if (e.name === 'AbortError') {
-          return { server: cleanServer, status: 'failed' as const, message: 'HEAD check timeout' };
-        }
-        return { server: cleanServer, status: 'failed' as const, message: `HEAD check connection failed: ${e?.message || e}` };
-      }
-
-      // Step 2: Run mirror request with a generous 25s timeout abort controller to allow large files to download.
+      // Send mirror request directly — servers handle duplicates gracefully
       const mirrorController = new AbortController();
       let mirrorTimeout = setTimeout(() => mirrorController.abort(), 25000);
       try {
