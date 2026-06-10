@@ -99,58 +99,94 @@ const TrackList = memo(function TrackList({
   
   const menuRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
+  const [displayLimit, setDisplayLimit] = useState(200);
+
+  React.useEffect(() => {
+    const handleScroll = () => {
+      if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 800) {
+        setDisplayLimit(prev => prev + 100);
+      }
+    };
+    window.addEventListener('scroll', handleScroll);
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
   // Grouping logic
   const groupedTracks = React.useMemo(() => {
+    let result: Array<{
+      title: string | null;
+      artist?: string;
+      year?: string;
+      image?: string;
+      tracks: Track[];
+      bestVersion?: Track;
+      versions: any[];
+      id: string;
+    }> = [];
+
     if (!showAlbumHeaders) {
       const trackGroups = groupTracksByVersion(tracks, audioSettings, userPubkey);
       let flatTracks = trackGroups.map(tg => tg.bestVersion);
       if (!preserveOrder) {
         flatTracks = flatTracks.sort(sortTracks);
       }
-      return [{ 
+      result = [{ 
         title: null, 
         tracks: flatTracks, 
         bestVersion: undefined, 
         versions: [] as any[],
         id: 'flat-list'
       }];
+    } else {
+      const albums = groupTracksIntoAlbums(tracks, audioSettings, userPubkey);
+      
+      result = albums.map(album => {
+        const albumKey = `${album.name}-${album.artist}`;
+        const activeFormat = selectedVersions[albumKey]; 
+        
+        let albumTracksForGroup: Track[] = [];
+        let displayBestVersion = album.bestVersion;
+
+        if (activeFormat) {
+          // Filter by the selected format
+          albumTracksForGroup = album.tracks.filter(t => 
+            normalizeFormat(t.format || '').toUpperCase() === activeFormat
+          );
+          if (albumTracksForGroup.length > 0) {
+            displayBestVersion = albumTracksForGroup[0];
+          }
+        } else {
+          albumTracksForGroup = album.tracks;
+        }
+
+        const trackGroups = groupTracksByVersion(albumTracksForGroup, audioSettings, userPubkey);
+        
+        return {
+          title: album.name,
+          artist: album.artist,
+          year: album.year,
+          image: album.image,
+          tracks: trackGroups.map(tg => tg.bestVersion),
+          bestVersion: displayBestVersion,
+          versions: album.versions,
+          id: album.id
+        };
+      });
     }
 
-    const albums = groupTracksIntoAlbums(tracks, audioSettings, userPubkey);
+    if (!showAlbumHeaders) {
+      result[0].tracks = result[0].tracks.slice(0, displayLimit);
+    } else {
+      let count = 0;
+      result = result.filter(album => {
+        if (count >= displayLimit) return false;
+        count += album.tracks.length;
+        return true;
+      });
+    }
     
-    return albums.map(album => {
-      const albumKey = `${album.name}-${album.artist}`;
-      const activeFormat = selectedVersions[albumKey]; 
-      
-      let albumTracksForGroup: Track[] = [];
-      let displayBestVersion = album.bestVersion;
-
-      if (activeFormat) {
-        // Filter by the selected format
-        albumTracksForGroup = album.tracks.filter(t => 
-          normalizeFormat(t.format || '').toUpperCase() === activeFormat
-        );
-        if (albumTracksForGroup.length > 0) {
-          displayBestVersion = albumTracksForGroup[0];
-        }
-      } else {
-        albumTracksForGroup = album.tracks;
-      }
-
-      const trackGroups = groupTracksByVersion(albumTracksForGroup, audioSettings, userPubkey);
-      
-      return {
-        title: album.name,
-        artist: album.artist,
-        year: album.year,
-        image: album.image,
-        tracks: trackGroups.map(tg => tg.bestVersion),
-        bestVersion: displayBestVersion,
-        versions: album.versions,
-        id: album.id
-      };
-    });
-  }, [tracks, showAlbumHeaders, audioSettings, userPubkey, selectedVersions]);
+    return result;
+  }, [tracks, showAlbumHeaders, audioSettings, userPubkey, selectedVersions, preserveOrder, displayLimit]);
 
   const flatTrackIds = React.useMemo(() => {
     return groupedTracks.flatMap(g => g.tracks).map(t => t.id);
