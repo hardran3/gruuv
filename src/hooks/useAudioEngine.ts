@@ -58,15 +58,13 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
   const mirrorAttemptsRef = useRef<Set<string>>(new Set());
   const currentTrackRef = useRef<Track | null>(null);
 
-  useEffect(() => {
-    currentTrackRef.current = currentTrack;
-  }, [currentTrack]);
-
   // Refs for audio elements and preloading
   const audioRef = useRef<HTMLAudioElement>(new Audio());
   const preloadAudioRef = useRef<HTMLAudioElement>(new Audio());
   const blobUrlCacheRef = useRef<string | null>(null);
   const hasPreBufferedRef = useRef<boolean>(false);
+  const isPlayingRef = useRef<boolean>(false);
+  const isExplicitPauseRef = useRef<boolean>(false);
 
   // Status broadcast refs
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -79,7 +77,11 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
 
   const loadTrackSource = useCallback(async (track: Track) => {
     if (!audioRef.current) return;
+    
+    // Synchronously update the ref so event listeners (play, pause, etc) have immediate access to the new track
+    currentTrackRef.current = track;
     hasPreBufferedRef.current = false;
+    
     if (blobUrlCacheRef.current) {
       URL.revokeObjectURL(blobUrlCacheRef.current);
       blobUrlCacheRef.current = null;
@@ -152,6 +154,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       loadAndPlayIndex(nextIndex);
     } else {
       setIsPlaying(false);
+      isPlayingRef.current = false;
       if (isLive) setIsLive(false);
     }
   }, [queue, getNextTrackIndex, loadAndPlayIndex, authorityMode, isLive, setIsLive]);
@@ -229,11 +232,14 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     if (!currentTrack) return;
 
     if (isPlaying) {
+      isExplicitPauseRef.current = true;
       audioRef.current.pause();
       setIsPlaying(false);
+      isPlayingRef.current = false;
     } else {
       audioRef.current.play().catch(() => {});
       setIsPlaying(true);
+      isPlayingRef.current = true;
     }
   }, [isPlaying, currentTrack, queue, authorityMode, playTrack]);
 
@@ -328,6 +334,24 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     }
   }, [authorityMode]);
 
+  const broadcastPlaybackStatus = useCallback((overrideTrack?: Track | null, overrideStatus?: 'PLAYING' | 'PAUSED', overridePos?: number) => {
+    if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey || !audioRef.current) return;
+    
+    // CRITICAL: Use refs and overrides to ensure we NEVER send stale state (e.g. during rapid track changes)
+    const track = overrideTrack !== undefined ? overrideTrack : currentTrackRef.current;
+    const status = overrideStatus || (!audioRef.current.paused ? 'PLAYING' : 'PAUSED');
+    const pos = overridePos !== undefined ? overridePos : audioRef.current.currentTime;
+    
+    if (!track) return;
+
+    nostrClient.publishPlaybackState(
+      track,
+      pos,
+      status,
+      userProfile.pubkey
+    );
+  }, [isLive, authorityMode, userProfile?.pubkey]); // Stable dependencies: no currentTrack or isPlaying
+
   const syncState = useCallback(async (newQueue: Track[], trackId: string | undefined, position: number, status: 'PLAYING' | 'PAUSED') => {
     if (authorityMode !== 'guest') return;
     
@@ -341,9 +365,10 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
 
     // 2. Identify target track
     const targetTrack = newQueue.find(t => (t.sha256 || t.id) === trackId);
+    let isDifferentTrack = false;
     
     if (targetTrack) {
-      const isDifferentTrack = (targetTrack.sha256 || targetTrack.id) !== (currentTrack?.sha256 || currentTrack?.id);
+      isDifferentTrack = (targetTrack.sha256 || targetTrack.id) !== (currentTrack?.sha256 || currentTrack?.id);
       if (isDifferentTrack) {
         const idx = newQueue.findIndex(t => (t.sha256 || t.id) === trackId);
         setCurrentIndex(idx);
@@ -356,24 +381,39 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     if (audioRef.current) {
       const audio = audioRef.current;
       const drift = Math.abs(audio.currentTime - position);
-      if (drift > 5) audio.currentTime = position;
       
       if (status === 'PLAYING') {
-        const attemptPlay = () => audio.play().catch(() => {});
-        if (audio.paused) {
+        const attemptPlay = () => {
+          audio.play().catch(err => {
+            console.warn("[Live Sync] Play failed, retrying in 500ms:", err);
+            setTimeout(() => {
+              if (audio.paused) audio.play().catch(() => {});
+            }, 500);
+          });
+        };
+        
+        // Force seek on track change OR if drift is significant (> 3s)
+        if (isDifferentTrack || audio.paused || drift > 3) {
           if (audio.readyState < 1) {
             audio.addEventListener('loadedmetadata', () => {
               audio.currentTime = position;
               attemptPlay();
             }, { once: true });
           } else {
+            audio.currentTime = position;
             attemptPlay();
           }
         }
         setIsPlaying(true);
+        isPlayingRef.current = true;
       } else if (status === 'PAUSED') {
         if (!audio.paused) audio.pause();
+        // Always sync position even when paused
+        if (isDifferentTrack || drift > 1) {
+          audio.currentTime = position;
+        }
         setIsPlaying(false);
+        isPlayingRef.current = false;
       }
     }
   }, [authorityMode, queue, currentTrack, loadTrackSource]);
@@ -435,25 +475,21 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     nostrClient.publishStationPlaylist(queue, `${userProfile.name}'s Station`, roomId);
   }, [isLive, authorityMode, userProfile?.pubkey, queue, userProfile?.name]);
 
-  // Live Room: Immediate Broadcast & Heartbeat for Playback State
+  // Trigger immediate broadcast on track change
+  useEffect(() => {
+    if (isLive && authorityMode === 'local' && currentTrack) {
+      broadcastPlaybackStatus(currentTrack, 'PLAYING', 0);
+    }
+  }, [currentTrack, isLive, authorityMode, broadcastPlaybackStatus]);
+
+  // Live Room: Periodic Heartbeat (every 30s)
   useEffect(() => {
     if (!isLive || authorityMode !== 'local' || !userProfile?.pubkey) return;
-    const roomId = userProfile.pubkey;
-
-    const broadcastState = () => {
-      if (audioRef.current) {
-        nostrClient.publishPlaybackState(
-          currentTrack,
-          audioRef.current.currentTime,
-          isPlaying ? 'PLAYING' : 'PAUSED',
-          roomId
-        );
-      }
-    };
-    broadcastState();
-    const interval = setInterval(broadcastState, 30000);
+    const interval = setInterval(() => {
+      broadcastPlaybackStatus();
+    }, 30000);
     return () => clearInterval(interval);
-  }, [isLive, authorityMode, userProfile?.pubkey, currentTrack, isPlaying]);
+  }, [isLive, authorityMode, userProfile?.pubkey, broadcastPlaybackStatus]);
 
   // NIP-38 Status Broadcasting
   useEffect(() => {
@@ -515,7 +551,13 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
         return;
       }
       setIsPlaying(true);
+      isPlayingRef.current = true;
       setPlaybackSessionId(s => s + 1);
+
+      // Event-driven broadcast for live sessions
+      if (isLive && authorityMode === 'local') {
+        broadcastPlaybackStatus(undefined, 'PLAYING');
+      }
 
       // Trigger background mirror only on successful play and if not already attempted in this session
       const trackToMirror = currentTrackRef.current;
@@ -639,7 +681,15 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     };
 
     const onPause = () => {
-      if (authorityMode === 'local') setIsPlaying(false);
+      if (authorityMode === 'local') {
+        setIsPlaying(false);
+        isPlayingRef.current = false;
+        // Event-driven broadcast for live sessions - ONLY if pause was manual/explicit
+        if (isLive && isExplicitPauseRef.current) {
+          broadcastPlaybackStatus(undefined, 'PAUSED');
+        }
+        isExplicitPauseRef.current = false;
+      }
     };
     
     const onLoadedMetadata = () => setAudioDuration(audio.duration || 0);
@@ -651,6 +701,12 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
         preBufferNextTrack();
       }
     };
+
+    const onSeeked = () => {
+      if (isLive && authorityMode === 'local') {
+        broadcastPlaybackStatus();
+      }
+    };
     
     const onError = () => {
       // If it's a CORS error that we are about to retry in handleAudioError, don't set isPlaying = false yet.
@@ -658,17 +714,19 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
         return;
       }
       setIsPlaying(false);
+      isPlayingRef.current = false;
     };
 
     const onEnded = () => {
       if (authorityMode === 'guest') {
-        setIsPlaying(false);
+        // Stay in ready state while waiting for host transition
         return;
       }
       if (repeatMode === 'one') {
         audio.currentTime = 0;
         audio.play().catch(() => {});
         setIsPlaying(true);
+        isPlayingRef.current = true;
       } else {
         skipNext();
       }
@@ -678,6 +736,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     audio.addEventListener('pause', onPause);
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('seeked', onSeeked);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
 
@@ -686,10 +745,11 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('seeked', onSeeked);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
     };
-  }, [repeatMode, skipNext, preBufferNextTrack, authorityMode]);
+  }, [repeatMode, skipNext, preBufferNextTrack, authorityMode, isLive, broadcastPlaybackStatus]);
 
   // MediaSession synchronization
   useEffect(() => {

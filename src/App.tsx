@@ -1395,6 +1395,8 @@ export default function App() {
 
   // Guest Mode Sync: Follow DJ's playback state
   const lastSyncTsRef = useRef<number>(0);
+  const lastSyncedTrackIdRef = useRef<string | undefined>(undefined);
+  const lastSyncedStatusRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (authorityMode !== 'guest' || !activeLiveRoom) return;
@@ -1402,10 +1404,14 @@ export default function App() {
     // Fix: lookup by ID (roomId) instead of host pubkey
     const latestRoomState = liveStations[activeLiveRoom.id];
     if (latestRoomState) {
-      // DEDUPLICATION: ignore older events, UNLESS our current queue is empty
-      // (This handles the case where we joined but Kind 32401 hasn't arrived/synced yet)
+      // DEDUPLICATION: ignore older events, UNLESS something critical changed (track or status)
+      // (This handles the case where multiple events arrive in the same second, e.g. shuffle + skip)
+      const isNewer = latestRoomState.lastUpdate > lastSyncTsRef.current;
+      const trackChanged = latestRoomState.currentTrackId !== lastSyncedTrackIdRef.current;
+      const statusChanged = latestRoomState.status !== lastSyncedStatusRef.current;
       const hasNoQueue = !queue || queue.length === 0;
-      if (latestRoomState.lastUpdate <= lastSyncTsRef.current && !hasNoQueue) {
+
+      if (!isNewer && !trackChanged && !statusChanged && !hasNoQueue) {
         return;
       }
       
@@ -1415,6 +1421,8 @@ export default function App() {
       }
       
       lastSyncTsRef.current = latestRoomState.lastUpdate;
+      lastSyncedTrackIdRef.current = latestRoomState.currentTrackId;
+      lastSyncedStatusRef.current = latestRoomState.status;
 
       // Calculate corrected position based on time elapsed since the event was created
       const now = Math.floor(Date.now() / 1000);
