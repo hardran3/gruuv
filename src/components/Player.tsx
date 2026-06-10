@@ -97,10 +97,19 @@ const Player = memo(function PlayerComponent({
   const [detectedFormat, setDetectedFormat] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [isLoading, setIsLoading] = useState(false);
   
   const lastProgressUpdateRef = useRef<number>(0);
   const prevQueueLength = useRef(queueLength);
   const metadataCacheRef = useRef<Record<string, { bitrate: string | null, format: string | null }>>({});
+
+  useEffect(() => {
+    if (currentTrack) {
+      setIsLoading(true);
+    } else {
+      setIsLoading(false);
+    }
+  }, [currentTrack?.id]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -132,16 +141,45 @@ const Player = memo(function PlayerComponent({
       setDuration(audio.duration || 0);
     };
 
-    // Initialize
+    const handleLoadStart = () => setIsLoading(true);
+    const handleWaiting = () => setIsLoading(true);
+    const handleCanPlay = () => setIsLoading(false);
+    const handlePlaying = () => setIsLoading(false);
+    const handleSeeking = () => setIsLoading(true);
+    const handleSeeked = () => setIsLoading(false);
+    const handleError = () => setIsLoading(false);
+    const handlePause = () => setIsLoading(false);
+
+    // Initialize loading state based on readyState
+    if (audio.src) {
+      setIsLoading(audio.readyState < 3); // readyState < HAVE_FUTURE_DATA
+    }
+
     setProgress(audio.currentTime);
     setDuration(audio.duration || 0);
 
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('durationchange', handleDurationChange);
+    audio.addEventListener('loadstart', handleLoadStart);
+    audio.addEventListener('waiting', handleWaiting);
+    audio.addEventListener('canplay', handleCanPlay);
+    audio.addEventListener('playing', handlePlaying);
+    audio.addEventListener('seeking', handleSeeking);
+    audio.addEventListener('seeked', handleSeeked);
+    audio.addEventListener('error', handleError);
+    audio.addEventListener('pause', handlePause);
 
     return () => {
       audio.removeEventListener('timeupdate', handleTimeUpdate);
       audio.removeEventListener('durationchange', handleDurationChange);
+      audio.removeEventListener('loadstart', handleLoadStart);
+      audio.removeEventListener('waiting', handleWaiting);
+      audio.removeEventListener('canplay', handleCanPlay);
+      audio.removeEventListener('playing', handlePlaying);
+      audio.removeEventListener('seeking', handleSeeking);
+      audio.removeEventListener('seeked', handleSeeked);
+      audio.removeEventListener('error', handleError);
+      audio.removeEventListener('pause', handlePause);
     };
   }, [audioRef, currentTrack?.id]);
 
@@ -270,6 +308,11 @@ const Player = memo(function PlayerComponent({
                 alt={currentTrack.title}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
               />
+              {isLoading && (
+                <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-10">
+                  <Loader className="w-5 h-5 sm:w-6 sm:h-6 text-orange-500 animate-spin" />
+                </div>
+              )}
               <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity hidden sm:flex items-center justify-center">
                 <span className="text-[9px] font-mono text-white tracking-widest uppercase">
                   {currentTrack.source === 'nostr' ? 'Network' : 'Local'}
@@ -295,7 +338,7 @@ const Player = memo(function PlayerComponent({
                     {currentTrack.artist}
                   </p>
                   {(isLive || isGuest) && (
-                    <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-orange-500 text-white text-[8px] font-black uppercase tracking-tighter shrink-0 animate-pulse">
+                    <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-orange-500 text-white text-[8px] font-black uppercase tracking-tighter shrink-0">
                       <Radio className="w-2 h-2" />
                       Live
                     </span>

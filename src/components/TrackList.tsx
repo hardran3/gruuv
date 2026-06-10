@@ -101,14 +101,17 @@ const TrackList = memo(function TrackList({
 
   const [displayLimit, setDisplayLimit] = useState(200);
 
-  React.useEffect(() => {
-    const handleScroll = () => {
-      if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 800) {
-        setDisplayLimit(prev => prev + 100);
-      }
-    };
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
+  const observerRef = useRef<IntersectionObserver | null>(null);
+  const sentinelRef = React.useCallback((node: HTMLDivElement | null) => {
+    if (observerRef.current) observerRef.current.disconnect();
+    if (node) {
+      observerRef.current = new IntersectionObserver((entries) => {
+        if (entries[0].isIntersecting) {
+          setDisplayLimit(prev => prev + 100);
+        }
+      }, { threshold: 0.1 });
+      observerRef.current.observe(node);
+    }
   }, []);
 
   // Grouping logic
@@ -551,6 +554,8 @@ const TrackList = memo(function TrackList({
             </div>
           </div>
         ))}
+        {/* Sentinel for infinite scroll */}
+        <div ref={sentinelRef} className="h-10 w-full shrink-0" />
       </div>
       
       {sharingTrack && (

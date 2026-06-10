@@ -953,38 +953,49 @@ export function useUpload({
               // 3. Cover Art
               const isLikelyBlossom = item.coverUrl?.match(/[0-9a-f]{64}(\.[a-zA-Z0-9]+)?$/i) && item.coverUrl.startsWith('http');
               if (item.coverUrl && !isLikelyBlossom) {
-                if (processedCovers.has(item.coverUrl)) {
-                  finalCoverUrl = processedCovers.get(item.coverUrl)!;
-                } else {
-                  try {
-                    const artRes = await fetch(item.coverUrl);
-                    const artBlob = await artRes.blob();
-                    if (artBlob && artBlob.size > 0) {
-                      const ext = artBlob.type === 'image/png' ? 'png' : 'jpg';
-                      const artFile = new File([artBlob], `cover_${sha256Hex.slice(0, 10)}.${ext}`, { type: artBlob.type });
-                      const artSha256 = await calculateSHA256(artFile);
+                try {
+                  const artRes = await fetch(item.coverUrl);
+                  const artBlob = await artRes.blob();
+                  if (artBlob && artBlob.size > 0) {
+                    const ext = artBlob.type === 'image/png' ? 'png' : 'jpg';
+                    const artFile = new File([artBlob], `cover_${sha256Hex.slice(0, 10)}.${ext}`, { type: artBlob.type });
+                    const artSha256 = await calculateSHA256(artFile);
 
-                      const cleanMain = currentMainBlossom!.replace(/\/+$/, '');
-                      const coverCheckUrl = `${cleanMain}/${artSha256}`;
-
+                    // If we've already processed this exact image in this session, reuse its URL
+                    if (processedCovers.has(artSha256)) {
+                      finalCoverUrl = processedCovers.get(artSha256)!;
+                    } else {
                       const coverReport = await nostrClient.uploadToBlossom(artFile, artSha256, undefined, batchTempKey, currentMainBlossom!);
-                      if (coverReport.url) finalCoverUrl = coverReport.url;
-                      
-                      processedCovers.set(item.coverUrl, finalCoverUrl);
-                    }
-                  } catch (e) {
-                    console.warn('Direct cover fetch failed, trying server-side mirror (BUD-06):', e);
-                    try {
-                      const mirroredUrl = await nostrClient.mirrorToBlossom(currentMainBlossom!, item.coverUrl, undefined, batchTempKey);
-                      if (mirroredUrl) {
-                        finalCoverUrl = mirroredUrl;
-                        processedCovers.set(item.coverUrl, finalCoverUrl);
+                      if (coverReport.url) {
+                        finalCoverUrl = coverReport.url;
+                        processedCovers.set(artSha256, finalCoverUrl);
                       }
-                    } catch (mirrorErr) {
-                      console.warn('Server-side cover mirroring also failed, using original URL:', mirrorErr);
                     }
                   }
+                } catch (e) {
+                  console.warn('Direct cover fetch/upload failed, trying server-side mirror (BUD-06):', e);
+                  try {
+                    const mirroredUrl = await nostrClient.mirrorToBlossom(currentMainBlossom!, item.coverUrl, undefined, batchTempKey);
+                    if (mirroredUrl) {
+                      finalCoverUrl = mirroredUrl;
+                      // We don't have the hash here easily, but we can store by source URL as fallback
+                      processedCovers.set(item.coverUrl, finalCoverUrl);
+                    }
+                  } catch (mirrorErr) {
+                    console.warn('Server-side cover mirroring also failed, using original URL:', mirrorErr);
+                  }
                 }
+              } else if (item.coverUrl && isLikelyBlossom) {
+                // If it's already a Blossom URL, ensure we propagate it to the album key too
+                processedCovers.set(item.coverUrl, item.coverUrl);
+              }
+
+              // Propagation Fallback: If still no URL, check if we've found one for this album in this batch
+              const albumKey = `${item.artist}:${item.album}`;
+              if (!finalCoverUrl) {
+                finalCoverUrl = processedCovers.get(albumKey) || '';
+              } else if (!finalCoverUrl.startsWith('blob:')) {
+                processedCovers.set(albumKey, finalCoverUrl);
               }
 
               // 4. Background Mirroring
@@ -1182,7 +1193,7 @@ export function useUpload({
         }
 
         if (i < queue.length - 1) {
-          await nostrClient.sleep(350);
+          await nostrClient.sleep(1500);
         }
         loadHistory();
       }

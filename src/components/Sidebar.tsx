@@ -285,9 +285,6 @@ const Sidebar = memo(function Sidebar({
       >
         <div className="flex items-center gap-2">
           <span className={`relative flex h-2 w-2`}>
-            {connectedRelaysCount > 0 && (
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            )}
             <span className={`relative inline-flex rounded-full h-2 w-2 ${connectedRelaysCount > 0 ? 'bg-emerald-500' : 'bg-red-500'}`}></span>
           </span>
           <div className="text-left">

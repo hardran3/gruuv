@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Track, NostrProfile, UserStatus } from '../types';
 import AlbumArt from './AlbumArt';
-import { groupTracksIntoAlbums, AlbumGroup } from '../utils/grouping';
+import { groupTracksIntoAlbums, AlbumGroup, normalizeFormat } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
 
 interface SocialFeedProps {
@@ -169,7 +169,7 @@ const SocialFeed = memo(function SocialFeed({
           <section className="space-y-6">
             <div className="flex items-center gap-2 px-1">
               <div className="p-2 bg-orange-500/10 rounded-lg">
-                <Radio className="w-5 h-5 text-orange-500 animate-pulse" />
+                <Radio className="w-5 h-5 text-orange-500" />
               </div>
               <div>
                 <h3 className="font-display font-black text-xl text-white tracking-tight uppercase">Live Stations</h3>
@@ -195,7 +195,6 @@ const SocialFeed = memo(function SocialFeed({
                         alt={station.title}
                       />
                       <div className="absolute -bottom-1.5 -right-1.5 flex h-4 w-4">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75"></span>
                         <span className="relative inline-flex rounded-full h-4 w-4 bg-orange-500 border-2 border-[#16161E] items-center justify-center">
                           <Radio className="w-2 h-2 text-white" />
                         </span>
@@ -272,7 +271,6 @@ const SocialFeed = memo(function SocialFeed({
                       />
                       {isActive && (
                         <div className="absolute -bottom-1.5 -right-1.5 flex h-4 w-4">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75"></span>
                           <span className="relative inline-flex rounded-full h-4 w-4 bg-orange-500 border-2 border-[#16161E] items-center justify-center">
                             <Volume2 className="w-2 h-2 text-white" />
                           </span>
@@ -327,71 +325,7 @@ const SocialFeed = memo(function SocialFeed({
           </section>
         )}
 
-        {/* FLAC-Only Converter Section */}
-        {useMemo(() => {
-          if (!isActive || tracks.length === 0) return null;
 
-          const albums = groupTracksIntoAlbums(tracks);
-          const needsEnhancement = albums.filter(a => {
-            // Fast check: if no FLACs, skip immediately
-            const fmts = a.availableFormats.map(f => f.toUpperCase());
-            if (!fmts.includes('FLAC')) return false;
-
-            // Group by logical track (title)
-            const trackFormats = new Map<string, { hasFlac: boolean, hasMp3: boolean }>();
-            a.tracks.forEach(t => {
-              const titleKey = (t.title || '').toLowerCase().trim();
-              const fmt = (t.format || '').toLowerCase();
-              if (!trackFormats.has(titleKey)) trackFormats.set(titleKey, { hasFlac: false, hasMp3: false });
-              const state = trackFormats.get(titleKey)!;
-              if (fmt === 'flac') state.hasFlac = true;
-              if (fmt === 'mp3') state.hasMp3 = true;
-            });
-
-            // Include if ANY track has a FLAC version but no MP3 version
-            return Array.from(trackFormats.values()).some(state => state.hasFlac && !state.hasMp3);
-          });
-
-          if (needsEnhancement.length === 0) return null;
-
-          return (
-            <section className="space-y-6">
-              <div className="flex items-center gap-2 px-1">
-                <div className="p-2 bg-orange-500/10 rounded-lg">
-                  <Radio className="w-5 h-5 text-orange-500" />
-                </div>
-                <div>
-                  <h3 className="font-display font-black text-xl text-white tracking-tight">Enhance The Network</h3>
-                  <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Create MP3 companions for community FLACs</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-                {needsEnhancement.slice(0, 12).map((album) => (
-                  <AlbumCard
-                    key={`flac-convert-${album.id}`}
-                    album={album}
-                    onPlay={onPlayAlbum || (() => {})}
-                    onQueue={onAddToQueue}
-                    onOpen={onOpenAlbum!}
-                    onClone={onCloneAlbum}
-                    onCloneArtist={onCloneArtist}
-                    onEdit={onEditAlbum}
-                    onBroadcast={onBroadcastAlbum}
-
-                    onConvertFlac={onConvertFlacAlbum}
-                    userPubkey={userPubkey}
-                    onPinAlbum={onPinAlbum}
-                    isPinned={musicalProfile?.pinnedAlbums.some((pa: any) => pa.title === album.name && pa.artist === album.artist)}
-                    onViewMetadata={onViewMetadata}
-                    libraryPresence={libraryPresence}
-                    communityPresence={communityPresence}
-                  />
-                ))}
-              </div>
-            </section>
-          );
-        }, [tracks, onPlayAlbum, onAddToQueue, onOpenAlbum, onCloneAlbum, onCloneArtist, onBroadcastAlbum, onConvertFlacAlbum, userPubkey, onPinAlbum, musicalProfile, libraryPresence])}
 
         {/* Top Songs Leaderboard */}
         {topTracks.length > 0 && (

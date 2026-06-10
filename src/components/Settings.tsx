@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, memo, useRef } from 'react';
+import React, { useState, memo, useRef, useMemo } from 'react';
 import { 
   Sliders, Server, Cpu, Plus, Trash2, RefreshCcw, 
   Globe, HardDrive, ShieldCheck, Sparkle,
   Activity, HeartPulse, Search, AlertCircle, 
-  CheckCircle2, X
+  CheckCircle2, X, ChevronDown, ChevronRight
 } from 'lucide-react';
 import { ConnectionSettings, NostrRelay, Track, NostrProfile } from '../types';
 import { nostrClient, DEFAULT_BLOSSOM_SERVERS } from '../utils/nostr';
@@ -32,6 +32,123 @@ const Settings = memo(function Settings({
   profiles
 }: SettingsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('general');
+  const [isStatsOpen, setIsStatsOpen] = useState(false);
+
+  // Extract base protocol + host from a URL for origin comparisons
+  const getHostOrigin = (urlStr?: string): string | null => {
+    if (!urlStr) return null;
+    try {
+      const parsed = new URL(urlStr);
+      const hostLower = parsed.hostname.toLowerCase();
+      
+      if (hostLower.includes('blossom.band')) {
+        return 'https://blossom.band';
+      }
+      if (hostLower.includes('azzamo.media')) {
+        return 'https://blossom.azzamo.media';
+      }
+      
+      const parts = parsed.hostname.split('.');
+      if (parts.length > 2) {
+        const firstLabel = parts[0];
+        const isLikelyPubkeySubdomain = firstLabel.length >= 50;
+        if (isLikelyPubkeySubdomain) {
+          parts.shift();
+          parsed.hostname = parts.join('.');
+        }
+      }
+      return `${parsed.protocol}//${parsed.host}`;
+    } catch {
+      return null;
+    }
+  };
+
+  // Check if a track URL matches a configured Blossom server URL
+  const isServerMatch = (trackUrlStr?: string, configuredServerUrl?: string): boolean => {
+    const trackOrigin = getHostOrigin(trackUrlStr);
+    const serverOrigin = getHostOrigin(configuredServerUrl);
+    if (!trackOrigin || !serverOrigin) return false;
+    return trackOrigin.toLowerCase().trim() === serverOrigin.toLowerCase().trim();
+  };
+
+  // 1. Configured nodes statistics
+  const configuredNodesStats = useMemo(() => {
+    const defaultServers = DEFAULT_BLOSSOM_SERVERS;
+    const userServers = connectionSettings.blossomServers || [];
+    const allConfigured = Array.from(new Set([...defaultServers, ...userServers])).map(s => s.replace(/\/+$/, ''));
+
+    const stats = allConfigured.map(serverUrl => {
+      let songs = 0;
+      let images = 0;
+
+      tracks.forEach(track => {
+        if (track.deleted) return;
+        
+        let hasSong = false;
+        if (isServerMatch(track.url, serverUrl)) {
+          hasSong = true;
+        } else if (track.fallbackUrls) {
+          hasSong = track.fallbackUrls.some(fbUrl => isServerMatch(fbUrl, serverUrl));
+        }
+
+        if (hasSong) {
+          songs++;
+        }
+
+        if (isServerMatch(track.image, serverUrl)) {
+          images++;
+        }
+      });
+
+      return { url: serverUrl, songs, images };
+    });
+
+    return stats;
+  }, [connectionSettings.blossomServers, tracks]);
+
+  // 2. Mirror count distribution
+  const mirrorDistributionChart = useMemo(() => {
+    const sha256Hosts = new Map<string, Set<string>>();
+    tracks.forEach(track => {
+      if (track.deleted || !track.sha256) return;
+      
+      let hosts = sha256Hosts.get(track.sha256);
+      if (!hosts) {
+        hosts = new Set<string>();
+        sha256Hosts.set(track.sha256, hosts);
+      }
+      
+      const primaryOrigin = getHostOrigin(track.url);
+      if (primaryOrigin) {
+        hosts.add(primaryOrigin.toLowerCase().trim());
+      }
+      
+      if (track.fallbackUrls) {
+        track.fallbackUrls.forEach(url => {
+          const origin = getHostOrigin(url);
+          if (origin) {
+            hosts.add(origin.toLowerCase().trim());
+          }
+        });
+      }
+    });
+
+    const mirrorDistribution = new Map<number, number>();
+    sha256Hosts.forEach((hosts) => {
+      const count = hosts.size;
+      mirrorDistribution.set(count, (mirrorDistribution.get(count) || 0) + 1);
+    });
+
+    const sortedDistribution = Array.from(mirrorDistribution.entries()).sort((a, b) => a[0] - b[0]);
+    const maxSongsInDist = Math.max(...Array.from(mirrorDistribution.values()), 1);
+
+    return sortedDistribution.map(([mirrorCount, songCount]) => ({
+      mirrorCount,
+      songCount,
+      percent: (songCount / maxSongsInDist) * 100
+    }));
+  }, [tracks]);
+
 
   // Relay & Blossom states
   const [newRelayUrl, setNewRelayUrl] = useState('');
@@ -409,7 +526,7 @@ const Settings = memo(function Settings({
                     <div className="flex items-center gap-3 truncate">
                       <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${
                         relay.status === 'connected' ? 'bg-orange-400' :
-                        relay.status === 'connecting' ? 'bg-amber-550 animate-pulse' :
+                        relay.status === 'connecting' ? 'bg-amber-550' :
                         'bg-zinc-650'
                       }`} />
                       <span className="text-zinc-200 truncate font-bold">
@@ -602,7 +719,7 @@ const Settings = memo(function Settings({
                     disabled={isCheckingHealth}
                     className="py-2.5 px-4 bg-orange-500 text-white font-extrabold text-[10px] rounded-xl hover:bg-orange-655 cursor-pointer transition-all disabled:opacity-30 disabled:hover:bg-orange-500 uppercase tracking-widest flex items-center gap-2 border-none"
                   >
-                    {isCheckingHealth ? <HeartPulse className="w-3.5 h-3.5 animate-pulse" /> : <Activity className="w-3.5 h-3.5" />}
+                    {isCheckingHealth ? <HeartPulse className="w-3.5 h-3.5" /> : <Activity className="w-3.5 h-3.5" />}
                     {isCheckingHealth ? 'Checking...' : 'Check Health'}
                   </button>
                 </div>
@@ -682,10 +799,87 @@ const Settings = memo(function Settings({
                       onResetLibrary();
                     }
                   }}
-                  className="py-2.5 px-4 bg-rose-550/20 hover:bg-rose-500 text-white font-extrabold text-[10px] rounded-xl cursor-pointer transition-all uppercase tracking-widest border-none"
+                  className="py-2.5 px-4 bg-rose-555/20 hover:bg-rose-500 text-white font-extrabold text-[10px] rounded-xl cursor-pointer transition-all uppercase tracking-widest border-none"
                 >
                   Reset App
                 </button>
+              </div>
+
+              {/* Network Stats Dropdown */}
+              <div className="border-t border-white/5 pt-6">
+                <button
+                  type="button"
+                  onClick={() => setIsStatsOpen(!isStatsOpen)}
+                  className="w-full flex items-center justify-between py-3 px-4 bg-black/20 hover:bg-black/35 border border-white/5 rounded-xl transition-all cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Activity className="w-4 h-4 text-cyan-400" />
+                    <div>
+                      <span className="text-xs font-bold text-zinc-250">Network Stats</span>
+                      <p className="text-[9px] text-zinc-500 uppercase tracking-wider font-bold">Blossom storage hosts & mirror distribution analysis</p>
+                    </div>
+                  </div>
+                  {isStatsOpen ? (
+                    <ChevronDown className="w-4 h-4 text-zinc-450" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 text-zinc-450" />
+                  )}
+                </button>
+
+                {isStatsOpen && (
+                  <div className="mt-4 p-4 bg-black/15 border border-white/5 rounded-xl space-y-6 animate-fade-in">
+                    
+                    {/* Blossom Hosts & Counts */}
+                    <div className="space-y-3">
+                      <h4 className="text-[10px] font-black text-cyan-450 uppercase tracking-widest border-b border-white/5 pb-2">Active Configured Nodes (Library Usage)</h4>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs font-mono">
+                          <thead>
+                            <tr className="border-b border-white/5 text-[9px] text-zinc-550 uppercase tracking-widest font-black">
+                              <th className="py-2">Host URL</th>
+                              <th className="py-2 text-right">Songs Hosted</th>
+                              <th className="py-2 text-right">Images Hosted</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5 text-zinc-300">
+                            {configuredNodesStats.map((stat) => (
+                              <tr key={stat.url} className="hover:bg-white/2">
+                                <td className="py-2.5 pr-4 truncate max-w-xs sm:max-w-md font-bold">{stat.url}</td>
+                                <td className="py-2.5 text-right font-black text-zinc-200">{stat.songs}</td>
+                                <td className="py-2.5 text-right font-black text-zinc-200">{stat.images}</td>
+                              </tr>
+                            ))}
+                            {configuredNodesStats.length === 0 && (
+                              <tr>
+                                <td colSpan={3} className="py-4 text-center text-zinc-550 font-bold">No active storage node statistics available.</td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Mirror Distribution Chart */}
+                    <div className="space-y-4 pt-4 border-t border-white/5">
+                      <h4 className="text-[10px] font-black text-cyan-450 uppercase tracking-widest border-b border-white/5 pb-2">Mirror Distribution (Redundancy Analysis)</h4>
+                      <div className="space-y-3">
+                        {mirrorDistributionChart.map(({ mirrorCount, songCount, percent }) => (
+                          <div key={mirrorCount} className="flex items-center gap-4 text-[10px] font-mono">
+                            <span className="w-24 text-zinc-400 font-bold shrink-0">{mirrorCount} {mirrorCount === 1 ? 'Copy' : 'Copies'}</span>
+                            <div className="flex-1 bg-black/40 rounded-full h-2.5 border border-white/5 overflow-hidden relative">
+                              <div className="h-full bg-cyan-500/80 rounded-full transition-all duration-550" style={{ width: `${percent}%` }} />
+                            </div>
+                            <span className="w-16 text-zinc-350 text-right font-black shrink-0">{songCount} {songCount === 1 ? 'Song' : 'Songs'}</span>
+                          </div>
+                        ))}
+                        {mirrorDistributionChart.length === 0 && (
+                          <p className="text-center text-xs text-zinc-550 py-2 font-bold">No tracks in library to analyze redundancy.</p>
+                        )}
+                      </div>
+                    </div>
+
+                  </div>
+                )}
               </div>
             </div>
           </div>
