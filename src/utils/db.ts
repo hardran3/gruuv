@@ -190,6 +190,36 @@ export async function getAllTracks(): Promise<Track[]> {
   });
 }
 
+export async function getTracksBySHA256(sha256Hex: string): Promise<Track[]> {
+  if (!sha256Hex) return [];
+  const db = await getDB();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(TRACKS_STORE, 'readonly');
+    const store = transaction.objectStore(TRACKS_STORE);
+    const index = store.index('sha256');
+    const request = index.getAll(sha256Hex);
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function getTrackBySHA256AndPubkey(sha256Hex: string, pubkey: string): Promise<Track | undefined> {
+  if (!sha256Hex || !pubkey) return undefined;
+  const db = await getDB();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(TRACKS_STORE, 'readonly');
+    const store = transaction.objectStore(TRACKS_STORE);
+    const index = store.index('sha256');
+    const request = index.getAll(sha256Hex);
+    request.onsuccess = () => {
+      const results = request.result || [];
+      const found = results.find(t => t.pubkey === pubkey);
+      resolve(found);
+    };
+    request.onerror = () => reject(request.error);
+  });
+}
+
 export async function deleteTrack(id: string): Promise<void> {
   const db = await getDB();
   return new Promise((resolve, reject) => {

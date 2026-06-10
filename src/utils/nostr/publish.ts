@@ -228,7 +228,11 @@ export class PublishManager {
     if (oldTrack.eventKind === 1063) {
       await this.deleteEvent(oldTrack.id, 'Updating metadata');
     }
-    return this.publishTrack({ ...trackData, dTag: oldTrack.dTag }, authorProfile);
+    const cloneData = {
+      ...trackData,
+      fallbackUrls: oldTrack.fallbackUrls
+    };
+    return this.publishTrack({ ...cloneData, dTag: oldTrack.dTag }, authorProfile, undefined, undefined, true);
   }
 
   public async softDeleteTrack(
@@ -335,7 +339,8 @@ export class PublishManager {
     trackData: Omit<Track, 'id' | 'createdAt' | 'pubkey' | 'zapsCount' | 'likesCount' | 'commentsCount' | 'source'>,
     authorProfile: { pubkey: string; name: string },
     uploadReport?: UploadReport,
-    tempPrivKey?: string
+    tempPrivKey?: string,
+    skipMirror?: boolean
   ): Promise<Track> {
     const timestamp = Math.floor(Date.now() / 1000);
     const eventId = 'ntrk-' + Math.random().toString(36).substr(2, 9) + timestamp;
@@ -357,7 +362,7 @@ export class PublishManager {
     };
 
     let signedEvent: any = null;
-    const fallbackAudioUrls: string[] = [];
+    const fallbackAudioUrls: string[] = trackData.fallbackUrls ? [...trackData.fallbackUrls] : [];
     const allMirrorResults: Array<{ server: string; status: 'ok' | 'skipped' | 'failed'; message?: string }> = [];
 
     try {
@@ -370,27 +375,29 @@ export class PublishManager {
         }
       }
 
-      if (track.url && resolvedSha256) {
-        const audioResults = await this.core.mirrorToAllBlossomServers(track.url, resolvedSha256, tempPrivKey, track.size);
-        allMirrorResults.push(...audioResults);
-        
-        audioResults.forEach(r => {
-          if (r.status === 'ok' || (r.status === 'skipped' && r.message !== 'Source server')) {
-            fallbackAudioUrls.push(`${r.server}/${resolvedSha256}`);
-          }
-        });
-      }
-      if (track.image && track.image.startsWith('http')) {
-        const coverMatch = track.image.match(/([a-f0-9]{64})/i);
-        if (coverMatch) {
-          const coverHash = coverMatch[1].toLowerCase();
-          if (!this.mirroredImages.has(coverHash)) {
-            const coverResults = await this.core.mirrorToAllBlossomServers(track.image, coverHash, tempPrivKey);
-            coverResults.forEach(r => { r.message = `[cover] ${r.message || r.status}`; });
-            allMirrorResults.push(...coverResults);
-            this.mirroredImages.add(coverHash);
-          } else {
-            console.log(`[Publish] Cover image ${coverHash} already mirrored in this session, skipping duplicate mirror.`);
+      if (!skipMirror) {
+        if (track.url && resolvedSha256) {
+          const audioResults = await this.core.mirrorToAllBlossomServers(track.url, resolvedSha256, tempPrivKey, track.size);
+          allMirrorResults.push(...audioResults);
+          
+          audioResults.forEach(r => {
+            if (r.status === 'ok' || (r.status === 'skipped' && r.message !== 'Source server')) {
+              fallbackAudioUrls.push(`${r.server}/${resolvedSha256}`);
+            }
+          });
+        }
+        if (track.image && track.image.startsWith('http')) {
+          const coverMatch = track.image.match(/([a-f0-9]{64})/i);
+          if (coverMatch) {
+            const coverHash = coverMatch[1].toLowerCase();
+            if (!this.mirroredImages.has(coverHash)) {
+              const coverResults = await this.core.mirrorToAllBlossomServers(track.image, coverHash, tempPrivKey);
+              coverResults.forEach(r => { r.message = `[cover] ${r.message || r.status}`; });
+              allMirrorResults.push(...coverResults);
+              this.mirroredImages.add(coverHash);
+            } else {
+              console.log(`[Publish] Cover image ${coverHash} already mirrored in this session, skipping duplicate mirror.`);
+            }
           }
         }
       }
@@ -444,17 +451,35 @@ export class PublishManager {
       if (track.sha256) raw.tags.push(['x', track.sha256]);
       if (track.year) raw.tags.push(['released', `${track.year}-01-01`]);
 
+      const getHostOrigin = (urlStr?: string): string | null => {
+        if (!urlStr) return null;
+        try {
+          const parsed = new URL(urlStr);
+          const hostLower = parsed.hostname.toLowerCase();
+          if (hostLower.includes('blossom.band')) return 'https://blossom.band';
+          if (hostLower.includes('azzamo.media')) return 'https://blossom.azzamo.media';
+          const parts = parsed.hostname.split('.');
+          if (parts.length > 2 && parts[0].length >= 50) {
+            parts.shift();
+            parsed.hostname = parts.join('.');
+          }
+          return `${parsed.protocol}//${parsed.host}`;
+        } catch {
+          return null;
+        }
+      };
+
+      const sourceOrigin = getHostOrigin(track.url);
       const uniqueFallbacks = Array.from(new Set(fallbackAudioUrls))
         .filter(url => {
           const cleanF = url.replace(/\/+$/, '').toLowerCase();
           const cleanT = track.url.replace(/\/+$/, '').toLowerCase();
           if (cleanF === cleanT) return false;
           
-          try {
-            const uf = new URL(url);
-            const ut = new URL(track.url);
-            if (uf.hostname === ut.hostname && (cleanT.includes(cleanF) || cleanF.includes(cleanT))) return false;
-          } catch (_) {}
+          const fallbackOrigin = getHostOrigin(url);
+          if (sourceOrigin && fallbackOrigin && sourceOrigin.toLowerCase().trim() === fallbackOrigin.toLowerCase().trim()) {
+            return false;
+          }
           
           return true;
         });
@@ -494,6 +519,12 @@ export class PublishManager {
       track.pubkey = signedEvent.pubkey;
       track.source = 'nostr';
       track.lastPublishReport = report;
+
+      // Suppress relay echo re-ingestion for this event
+      const publishedId = signedEvent.id;
+      this.core.recentlyPublishedIds.add(publishedId);
+      setTimeout(() => this.core.recentlyPublishedIds.delete(publishedId), 30000);
+
       _localTracks.unshift(track);
       return track;
     }
@@ -942,7 +973,8 @@ export class PublishManager {
       year: track.year,
       bitrate: track.bitrate,
       format: track.format,
-      mime: track.mime
+      mime: track.mime,
+      fallbackUrls: track.fallbackUrls
     };
     return await this.publishTrack(cloneData, profile);
   }
@@ -968,7 +1000,7 @@ export class PublishManager {
       if (track.pubkey !== profile.pubkey) {
         const clonedTrack = await this.cloneTrackToLibrary(track, profile);
         newTrackIds.push(`36787:${clonedTrack.pubkey}:${clonedTrack.dTag}`);
-        await this.core.sleep(350);
+        await this.core.sleep(1500);
       } else {
         newTrackIds.push(`36787:${track.pubkey}:${track.dTag}`);
       }

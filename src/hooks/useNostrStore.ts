@@ -55,23 +55,31 @@ export function useNostrStore(
     const timestamp = Date.now();
     const newNotification: AppNotification = { ...n, id, timestamp };
     
-    setNotifications(prev => [...prev, newNotification]);
+    // UI Notification logic
+    if (!n.silent) {
+      setNotifications(prev => [...prev, newNotification]);
+      
+      // Auto-remove from UI
+      const duration = n.duration || (n.type === 'chat' ? 8000 : 5000);
+      setTimeout(() => {
+        setNotifications(prev => prev.filter(item => item.id !== id));
+      }, duration);
+    }
 
     // Browser/OS Notification logic
-    if (document.visibilityState === 'hidden' || n.type === 'chat') {
+    // Always notify for high priority types, or if in background
+    const isHighPriority = n.type === 'chat' || n.type === 'playback';
+    if (isHighPriority || document.visibilityState === 'hidden') {
       if ('Notification' in window && Notification.permission === 'granted') {
+        // Sanitize icon: OS tray often can't handle local blob: URLs (especially Linux/KDE)
+        const icon = (n.image && !n.image.startsWith('blob:')) ? n.image : '/gruuv_logo.png';
+        
         new Notification(n.title, {
           body: n.message,
-          icon: n.image || '/gruuv_logo.png'
+          icon
         });
       }
     }
-
-    // Auto-remove from UI
-    const duration = n.duration || (n.type === 'chat' ? 8000 : 5000);
-    setTimeout(() => {
-      setNotifications(prev => prev.filter(item => item.id !== id));
-    }, duration);
   }, []);
 
   const requestNotificationPermission = useCallback(async () => {

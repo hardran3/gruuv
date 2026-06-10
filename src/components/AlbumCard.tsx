@@ -100,7 +100,9 @@ const AlbumCard = memo(function AlbumCard({
         className={`relative aspect-square rounded-[2rem] overflow-hidden border-2 transition-all duration-300 shadow-xl cursor-pointer ${
           isActive 
             ? 'border-orange-500 ring-4 ring-orange-500/20 scale-[0.98]' 
-            : 'border-white/5 group-hover:border-white/20 group-hover:shadow-orange-500/10'
+            : isFlacOnly 
+              ? 'border-cyan-500/35 group-hover:border-cyan-400/60 group-hover:shadow-cyan-500/10 shadow-[inset_0_0_12px_rgba(6,182,212,0.15)] bg-cyan-950/10'
+              : 'border-white/5 group-hover:border-white/20 group-hover:shadow-orange-500/10'
         }`}
         onClick={() => onOpen(album.name, album.artist, album.year)}
       >

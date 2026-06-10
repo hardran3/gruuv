@@ -127,6 +127,9 @@ export class ParserManager {
             commentsCount: 0
           };
 
+          // Skip relay echo of events we just published — prevents duplicate merge/re-render
+          if (this.core.recentlyPublishedIds.has(id)) return;
+
           if (this.core.onTrackCallback) this.core.onTrackCallback(track);
         } else if (kind === 34139) {
           const dTag = tags.find((t: string[]) => t[0] === 'd');

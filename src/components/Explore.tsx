@@ -64,6 +64,7 @@ interface ExploreProps {
   musicalProfiles?: Record<string, import('../types').MusicalProfile>;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
+  onConvertFlac?: (album: AlbumGroup) => void;
 }
 
 const Explore = memo(function Explore({
@@ -102,7 +103,8 @@ const Explore = memo(function Explore({
   musicalProfile,
   musicalProfiles = {},
   libraryPresence,
-  communityPresence
+  communityPresence,
+  onConvertFlac
 }: ExploreProps) {
   const [cols, setCols] = useState(5);
   const [visibleRecentCount, setVisibleRecentCount] = useState(15); 
@@ -113,6 +115,7 @@ const Explore = memo(function Explore({
   const [isBroadcasting, setIsBroadcasting] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const versionMenuRef = useRef<HTMLDivElement | null>(null);
+  const randomSeedRef = useRef(Math.floor(Math.random() * 100));
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -220,6 +223,24 @@ const Explore = memo(function Explore({
     return [...albums].sort((a, b) => b.lastUpdated - a.lastUpdated).slice(0, visibleRecentCount); 
   }, [albums, visibleRecentCount]);
 
+  const flacAlbums = useMemo(() => {
+    if (albums.length === 0) return [];
+    return albums
+      .filter(a => {
+        const fmts = a.availableFormats.map(f => f.toUpperCase());
+        return fmts.includes('FLAC');
+      })
+      .sort((a, b) => {
+        const keyA = `${a.artist}:${a.name}`;
+        const keyB = `${b.artist}:${b.name}`;
+        const hashA = keyA.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+        const hashB = keyB.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+        const seed = randomSeedRef.current;
+        return ((hashA + seed) % 100) - ((hashB + seed) % 100) || keyA.localeCompare(keyB);
+      })
+      .slice(0, cols);
+  }, [albums, cols]);
+
   const latestPlaylists = useMemo(() => {
     if (playlists.length === 0) return [];
     return [...playlists].sort((a, b) => b.createdAt - a.createdAt).slice(0, cols); 
@@ -281,7 +302,8 @@ const Explore = memo(function Explore({
         // Stable pseudo-random sort based on name hash to prevent jumping UI
         const hashA = a.name.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
         const hashB = b.name.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-        return (hashA % 100) - (hashB % 100) || a.name.localeCompare(b.name);
+        const seed = randomSeedRef.current;
+        return ((hashA + seed) % 100) - ((hashB + seed) % 100) || a.name.localeCompare(b.name);
       })
       .slice(0, cols * 2);
   }, [musicalProfiles, tracks, albums, cols]);
@@ -329,7 +351,8 @@ const Explore = memo(function Explore({
         const keyB = `${b.artist}:${b.name}`;
         const hashA = keyA.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
         const hashB = keyB.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-        return (hashA % 100) - (hashB % 100) || keyA.localeCompare(keyB);
+        const seed = randomSeedRef.current;
+        return ((hashA + seed) % 100) - ((hashB + seed) % 100) || keyA.localeCompare(keyB);
       })
       .slice(0, cols * 2);
   }, [musicalProfiles, tracks, albums, cols]);
@@ -531,7 +554,24 @@ const Explore = memo(function Explore({
           </div>
           <div className="grid gap-6" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {nowPlayingAlbums.map((album) => (
-              <AlbumCard key={`trending-${album.name}-${album.artist}`} album={album} isActive={Object.values(userStatuses).some(s => album.tracks.some(t => (s.links || []).includes(t.id) || (t.dTag && (s.links || []).includes(`36787:${t.pubkey}:${t.dTag}`)) || (t.sha256 && (s.links || []).includes(t.sha256))))} onPlay={onPlayAlbum || (() => {})} onQueue={onAddToQueue} onOpen={handleOpenAlbumLocal} onClone={onCloneAlbum} onCloneArtist={onCloneArtist} onEdit={onEditAlbum} onBroadcast={onBroadcastAlbum} userPubkey={userPubkey} onPinAlbum={onPinAlbum} isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)} onViewMetadata={onViewMetadata} libraryPresence={libraryPresence} communityPresence={communityPresence} />
+              <AlbumCard key={`trending-${album.name}-${album.artist}`} album={album} isActive={Object.values(userStatuses).some(s => album.tracks.some(t => (s.links || []).includes(t.id) || (t.dTag && (s.links || []).includes(`36787:${t.pubkey}:${t.dTag}`)) || (t.sha256 && (s.links || []).includes(t.sha256))))} onPlay={onPlayAlbum || (() => {})} onQueue={onAddToQueue} onOpen={handleOpenAlbumLocal} onClone={onCloneAlbum} onCloneArtist={onCloneArtist} onEdit={onEditAlbum} onBroadcast={onBroadcastAlbum} onConvertFlac={onConvertFlac} userPubkey={userPubkey} onPinAlbum={onPinAlbum} isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)} onViewMetadata={onViewMetadata} libraryPresence={libraryPresence} communityPresence={communityPresence} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {flacAlbums.length > 0 && (
+        <section className="space-y-6">
+          <div className="flex items-center gap-2 px-1">
+            <div className="p-2 bg-cyan-500/10 rounded-lg"><Sparkle className="w-5 h-5 text-cyan-400" /></div>
+            <div>
+              <h3 className="font-display font-black text-xl text-white tracking-tight">High-Fidelity Audio</h3>
+              <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Lossless FLAC albums discovered on the network</p>
+            </div>
+          </div>
+          <div className="grid gap-6" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+            {flacAlbums.map((album) => (
+              <AlbumCard key={`flac-${album.id}`} album={album} onPlay={onPlayAlbum || (() => {})} onQueue={onAddToQueue} onOpen={handleOpenAlbumLocal} onClone={onCloneAlbum} onCloneArtist={onCloneArtist} onEdit={onEditAlbum} onBroadcast={onBroadcastAlbum} onConvertFlac={onConvertFlac} userPubkey={userPubkey} onPinAlbum={onPinAlbum} isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)} onViewMetadata={onViewMetadata} libraryPresence={libraryPresence} communityPresence={communityPresence} />
             ))}
           </div>
         </section>
@@ -574,7 +614,7 @@ const Explore = memo(function Explore({
           </div>
           <div className="grid gap-6" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {pinnedAlbums.map((album) => (
-              <AlbumCard key={`pinned-album-${album.id}`} album={album} onPlay={onPlayAlbum || (() => {})} onQueue={onAddToQueue} onOpen={handleOpenAlbumLocal} onClone={onCloneAlbum} onCloneArtist={onCloneArtist} onEdit={onEditAlbum} onBroadcast={onBroadcastAlbum} userPubkey={userPubkey} onPinAlbum={onPinAlbum} isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)} onViewMetadata={onViewMetadata} libraryPresence={libraryPresence} communityPresence={communityPresence} />
+              <AlbumCard key={`pinned-album-${album.id}`} album={album} onPlay={onPlayAlbum || (() => {})} onQueue={onAddToQueue} onOpen={handleOpenAlbumLocal} onClone={onCloneAlbum} onCloneArtist={onCloneArtist} onEdit={onEditAlbum} onBroadcast={onBroadcastAlbum} onConvertFlac={onConvertFlac} userPubkey={userPubkey} onPinAlbum={onPinAlbum} isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)} onViewMetadata={onViewMetadata} libraryPresence={libraryPresence} communityPresence={communityPresence} />
             ))}
           </div>
         </section>
@@ -636,7 +676,7 @@ const Explore = memo(function Explore({
           </div>
           <div className="grid gap-6" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {recentAlbums.map((album) => (
-              <AlbumCard key={`recent-${album.id}`} album={album} onPlay={onPlayAlbum || (() => {})} onQueue={onAddToQueue} onOpen={handleOpenAlbumLocal} onClone={onCloneAlbum} onCloneArtist={onCloneArtist} onEdit={onEditAlbum} onBroadcast={onBroadcastAlbum} userPubkey={userPubkey} onPinAlbum={onPinAlbum} isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)} onViewMetadata={onViewMetadata} libraryPresence={libraryPresence} communityPresence={communityPresence} />
+              <AlbumCard key={`recent-${album.id}`} album={album} onPlay={onPlayAlbum || (() => {})} onQueue={onAddToQueue} onOpen={handleOpenAlbumLocal} onClone={onCloneAlbum} onCloneArtist={onCloneArtist} onEdit={onEditAlbum} onBroadcast={onBroadcastAlbum} onConvertFlac={onConvertFlac} userPubkey={userPubkey} onPinAlbum={onPinAlbum} isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)} onViewMetadata={onViewMetadata} libraryPresence={libraryPresence} communityPresence={communityPresence} />
             ))}
           </div>
           <div ref={sentinelRef} className="h-10 w-full pointer-events-none" />

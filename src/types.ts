@@ -258,4 +258,5 @@ export interface AppNotification {
   timestamp: number;
   duration?: number; // ms to show in UI
   data?: any; // extra info
+  silent?: boolean; // If true, only show OS notification, skip UI toast
 }

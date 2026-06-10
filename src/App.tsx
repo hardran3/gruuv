@@ -1293,7 +1293,8 @@ export default function App() {
         title: 'Now Playing',
         message: `${currentTrack.title} — ${currentTrack.artist}`,
         image: currentTrack.image,
-        duration: 3000
+        duration: 3000,
+        silent: true
       });
     }
   }, [currentTrack, addNotification]);
