@@ -39,17 +39,52 @@ const getPlayableUrl = (track: Track): string => {
 };
 
 export function useAudioEngine(userProfile: NostrProfile | null) {
-  const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
+  const [currentTrack, setCurrentTrack] = useState<Track | null>(() => {
+    try {
+      const savedQueue = JSON.parse(localStorage.getItem('gruuv_local_queue') || '[]');
+      const savedIndex = parseInt(localStorage.getItem('gruuv_local_index') || '-1', 10);
+      if (savedIndex >= 0 && savedIndex < savedQueue.length) {
+        return savedQueue[savedIndex];
+      }
+    } catch (_) {}
+    return null;
+  });
   const [isPlaying, setIsPlaying] = useState(false);
   const [volume, setVolume] = useState(0.8);
   const [isMuted, setIsMuted] = useState(false);
   const [seekCount, setSeekCount] = useState(0);
   const [playbackSessionId, setPlaybackSessionId] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
-  const [repeatMode, setRepeatMode] = useState<'none' | 'one' | 'all'>('none');
-  const [shuffleMode, setShuffleMode] = useState(false);
-  const [queue, setQueue] = useState<Track[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(-1);
+  const [repeatMode, setRepeatMode] = useState<'none' | 'one' | 'all'>(() => {
+    try {
+      return (localStorage.getItem('gruuv_local_repeat') as any) || 'none';
+    } catch (_) {
+      return 'none';
+    }
+  });
+  const [shuffleMode, setShuffleMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('gruuv_local_shuffle') === 'true';
+    } catch (_) {
+      return false;
+    }
+  });
+  const [queue, setQueue] = useState<Track[]>(() => {
+    try {
+      const saved = localStorage.getItem('gruuv_local_queue');
+      return saved ? JSON.parse(saved) : [];
+    } catch (_) {
+      return [];
+    }
+  });
+  const [currentIndex, setCurrentIndex] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('gruuv_local_index');
+      return saved ? parseInt(saved, 10) : -1;
+    } catch (_) {
+      return -1;
+    }
+  });
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
   const [authorityMode, setAuthorityMode] = useState<AuthorityMode>('local');
   const [isLive, setIsLive] = useState(false);
@@ -419,6 +454,57 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
   }, [authorityMode, queue, currentTrack, loadTrackSource]);
 
 
+  const lastAuthorityModeRef = useRef<AuthorityMode>(authorityMode);
+
+  // Persistence: Save local state to localStorage
+  useEffect(() => {
+    // CRITICAL: Only save if we are STABLE in local mode (not in the middle of a transition)
+    // This prevents the host's queue from overwriting local storage upon room exit
+    if (authorityMode === 'local' && lastAuthorityModeRef.current === 'local') {
+      localStorage.setItem('gruuv_local_queue', JSON.stringify(queue));
+      localStorage.setItem('gruuv_local_index', currentIndex.toString());
+      localStorage.setItem('gruuv_local_repeat', repeatMode);
+      localStorage.setItem('gruuv_local_shuffle', shuffleMode.toString());
+    }
+    // lastAuthorityModeRef is updated in the restoration effect to ensure sequence
+  }, [queue, currentIndex, repeatMode, shuffleMode, authorityMode]);
+
+  // Restoration: Load local queue when leaving guest mode
+  useEffect(() => {
+    if (lastAuthorityModeRef.current === 'guest' && authorityMode === 'local') {
+      // 1. Stop playback immediately
+      audioRef.current.pause();
+      setIsPlaying(false);
+      isPlayingRef.current = false;
+      
+      // 2. Reload saved local state
+      try {
+        const savedQueue = JSON.parse(localStorage.getItem('gruuv_local_queue') || '[]');
+        const savedIndex = parseInt(localStorage.getItem('gruuv_local_index') || '-1', 10);
+        const savedRepeat = (localStorage.getItem('gruuv_local_repeat') as any) || 'none';
+        const savedShuffle = localStorage.getItem('gruuv_local_shuffle') === 'true';
+        
+        setQueue(savedQueue);
+        setCurrentIndex(savedIndex);
+        setRepeatMode(savedRepeat);
+        setShuffleMode(savedShuffle);
+
+        if (savedIndex >= 0 && savedIndex < savedQueue.length) {
+          const track = savedQueue[savedIndex];
+          setCurrentTrack(track);
+          loadTrackSource(track); // Syncs ref internally
+        } else {
+          setCurrentTrack(null);
+          currentTrackRef.current = null;
+          audioRef.current.src = '';
+        }
+      } catch (e) {
+        console.error("Failed to restore local queue:", e);
+      }
+    }
+    lastAuthorityModeRef.current = authorityMode;
+  }, [authorityMode, loadTrackSource]);
+
   // --- Effects (Dependency resolution now correct) ---
 
   // Initialize audio settings
@@ -427,6 +513,11 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     audioRef.current.autoplay = false;
     preloadAudioRef.current.crossOrigin = 'anonymous';
     preloadAudioRef.current.autoplay = false;
+
+    // Load initial source if available
+    if (currentTrack) {
+      loadTrackSource(currentTrack);
+    }
 
     const handleAudioError = (e: any) => {
       const audio = audioRef.current;
