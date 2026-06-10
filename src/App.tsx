@@ -1266,12 +1266,19 @@ export default function App() {
         // Only notify if not from self and sidebar is closed
         if (latest.pubkey !== userProfile?.pubkey && activeTab !== 'live-session') {
           const profile = profiles[latest.pubkey];
+          
+          // Format message for OS alert (handling requests vs text)
+          const displayMessage = latest.request 
+            ? `Song Request: ${latest.request.title} - ${latest.request.artist}`
+            : latest.content;
+
           addNotification({
             type: 'chat',
             title: `Message from ${profile?.name || 'Anon'}`,
-            message: latest.content,
+            message: displayMessage,
             image: profile?.picture,
-            data: { roomId: latest.roomId }
+            data: { roomId: latest.roomId },
+            silent: true // Prevents in-app toast, uses OS alert only
           });
         }
       }
