@@ -79,6 +79,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
 
   const loadTrackSource = useCallback(async (track: Track) => {
     if (!audioRef.current) return;
+    hasPreBufferedRef.current = false;
     if (blobUrlCacheRef.current) {
       URL.revokeObjectURL(blobUrlCacheRef.current);
       blobUrlCacheRef.current = null;
@@ -104,6 +105,11 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
 
   const getNextTrackIndex = useCallback(() => {
     if (queue.length === 0) return -1;
+    if (authorityMode === 'guest') {
+      let nextIndex = currentIndex + 1;
+      if (nextIndex >= queue.length) return -1;
+      return nextIndex;
+    }
     if (shuffleMode) {
       return Math.floor(Math.random() * queue.length);
     }
@@ -112,7 +118,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       return repeatMode === 'all' ? 0 : -1;
     }
     return nextIndex;
-  }, [queue, currentIndex, shuffleMode, repeatMode]);
+  }, [queue, currentIndex, shuffleMode, repeatMode, authorityMode]);
 
   const preBufferNextTrack = useCallback(async () => {
     if (queue.length === 0 || currentIndex === -1) return;
@@ -127,12 +133,12 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       if (preloadAudioRef.current.src !== nextTrackUrl) {
         preloadAudioRef.current.src = nextTrackUrl;
         preloadAudioRef.current.load();
-        console.log(`[Pre-buffer] Prefetching: "${nextTrack.title}"`);
+        console.log(`[Pre-buffer] Prefetching: "${nextTrack.title}"${authorityMode === 'guest' ? ' (Guest Mode)' : ''}`);
       }
     } catch (e) {
       console.warn('[Pre-buffer] Failed:', e);
     }
-  }, [queue, currentIndex, getNextTrackIndex]);
+  }, [queue, currentIndex, getNextTrackIndex, authorityMode]);
 
   const skipNext = useCallback(() => {
     if (authorityMode === 'guest') return;
@@ -639,7 +645,6 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     const onLoadedMetadata = () => setAudioDuration(audio.duration || 0);
     
     const onTimeUpdate = () => {
-      if (authorityMode === 'guest') return;
       const dur = audio.duration || 0;
       if (dur > 0 && audio.currentTime > dur * 0.5 && !hasPreBufferedRef.current) {
         hasPreBufferedRef.current = true;
@@ -684,7 +689,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
     };
-  }, [repeatMode, skipNext, preBufferNextTrack]);
+  }, [repeatMode, skipNext, preBufferNextTrack, authorityMode]);
 
   // MediaSession synchronization
   useEffect(() => {
