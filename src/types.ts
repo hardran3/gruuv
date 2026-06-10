@@ -245,6 +245,7 @@ export interface LiveChatMessage {
   content: string;
   createdAt: number;
   roomId: string;
+  request?: Track;
 }
 
 export type NotificationType = 'chat' | 'playback' | 'task_success' | 'task_failed' | 'info';

@@ -408,10 +408,30 @@ export function useNostrStore(
         },
         (pk, msg) => {
           unprocessedPubkeysRef.current.add(pk);
+          
+          let requestData: Track | undefined;
+          if (msg.content.startsWith('{')) {
+            try {
+              const parsed = JSON.parse(msg.content);
+              if (parsed.type === 'track_request' && parsed.track) {
+                requestData = parsed.track;
+              }
+            } catch (_) {
+              // Not a valid JSON request, treat as normal text
+            }
+          }
+
           setLiveChat(prev => {
             const exists = prev.some(m => m.id === msg.id);
             if (exists) return prev;
-            return [...prev, { id: msg.id, pubkey: pk, content: msg.content, createdAt: msg.createdAt, roomId: msg.roomId }].slice(-100);
+            return [...prev, { 
+              id: msg.id, 
+              pubkey: pk, 
+              content: msg.content, 
+              createdAt: msg.createdAt, 
+              roomId: msg.roomId,
+              request: requestData
+            }].slice(-100);
           });
         }
       );

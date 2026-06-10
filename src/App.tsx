@@ -1440,9 +1440,86 @@ export default function App() {
     }
   }, [liveStations, authorityMode, activeLiveRoom, syncState, queue.length]);
 
+  const [handledRequests, setHandledRequests] = useState<Set<string>>(new Set());
+
+  const handleSendTrackRequest = useCallback((track: Track) => {
+    if (authorityMode === 'guest' && activeLiveRoom) {
+      nostrClient.publishChatMessage(JSON.stringify({
+        type: 'track_request',
+        track: {
+          id: track.id,
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          url: track.url,
+          sha256: track.sha256,
+          image: track.image,
+          duration: track.duration,
+          pubkey: track.pubkey
+        }
+      }), activeLiveRoom.id);
+      addNotification({
+        id: `req-sent-${Date.now()}`,
+        title: 'Request Sent',
+        message: `Requested "${track.title}" from the DJ.`,
+        type: 'info',
+        timestamp: Date.now()
+      });
+    }
+  }, [authorityMode, activeLiveRoom, addNotification]);
+
+  const handleTrackSelectWrapped = useCallback((track: Track) => {
+    if (authorityMode === 'guest') {
+      handleSendTrackRequest(track);
+    } else {
+      playTrack(track);
+    }
+  }, [authorityMode, handleSendTrackRequest, playTrack]);
+
+  const handlePlayNextWrapped = useCallback((track: Track) => {
+    if (authorityMode === 'guest') {
+      handleSendTrackRequest(track);
+    } else {
+      handlePlayNext(track);
+    }
+  }, [authorityMode, handleSendTrackRequest, handlePlayNext]);
+
+  const handleAddToQueueWrapped = useCallback((trackOrTracks: Track | Track[]) => {
+    if (authorityMode === 'guest') {
+      if (Array.isArray(trackOrTracks)) {
+        trackOrTracks.forEach(t => handleSendTrackRequest(t));
+      } else {
+        handleSendTrackRequest(trackOrTracks);
+      }
+    } else {
+      handleAddToQueue(trackOrTracks);
+    }
+  }, [authorityMode, handleSendTrackRequest, handleAddToQueue]);
+
+  const onApproveRequest = useCallback((msg: LiveChatMessage) => {
+    if (msg.request) {
+      handleAddToQueue(msg.request);
+      setHandledRequests(prev => new Set([...prev, msg.id]));
+      addNotification({
+        id: `req-appr-${Date.now()}`,
+        title: 'Request Approved',
+        message: `Added "${msg.request.title}" to the queue.`,
+        type: 'info',
+        timestamp: Date.now()
+      });
+    }
+  }, [handleAddToQueue, addNotification]);
+
+  const onRejectRequest = useCallback((msg: LiveChatMessage) => {
+    setHandledRequests(prev => new Set([...prev, msg.id]));
+  }, []);
+
   const handleJoinRoom = useCallback((room: import('./types').LiveRoom) => {
     setActiveLiveRoom(room);
     setAuthorityMode('guest');
+    setIsLive(true);
+    setRepeatMode('none');
+    setShuffleMode(false);
     
     // Set initial sync timestamp to the room's current update time
     lastSyncTsRef.current = room.lastUpdate;
@@ -1461,7 +1538,7 @@ export default function App() {
       correctedPosition,
       room.status
     );
-  }, [setAuthorityMode, syncState]);
+  }, [setAuthorityMode, setIsLive, setRepeatMode, setShuffleMode, syncState]);
 
   return (
     <div className="flex flex-col h-[100dvh] bg-[#0F0F13] text-zinc-100 overflow-hidden font-sans antialiased">
@@ -1583,16 +1660,16 @@ export default function App() {
                   onSelectPlaylist={handleSelectPlaylist}
                   onOpenAlbum={handleNavigateToAlbum}
                   onOpenArtist={handleNavigateToArtist}
-                  onAddToQueue={handleAddToQueue}
+                  onAddToQueue={handleAddToQueueWrapped}
                   statusHistory={statusHistory}
                   userStatuses={userStatuses}
                   onPlayAlbum={handlePlayAlbum}
                   currentTrack={currentTrack}
                   isPlaying={isPlaying}
-                  onTrackSelect={playTrack}
-                  onPlayNext={handlePlayNext}
+                  onTrackSelect={handleTrackSelectWrapped}
+                  onPlayNext={handlePlayNextWrapped}
                   onLike={handleLikeTrack}
-                  onZapClick={playTrack}
+                  onZapClick={handleTrackSelectWrapped}
                   onAddTrackToPlaylist={handleAddTrackToPlaylist}
                   onCloneTrack={handleCloneTrack}
                   onCloneAlbum={handleCloneAlbum}
@@ -1622,11 +1699,11 @@ export default function App() {
                   albums={allAlbums}
                   currentTrack={currentTrack}
                   isPlaying={isPlaying}
-                  onTrackSelect={playTrack}
-                  onPlayNext={handlePlayNext}
-                  onAddToQueue={handleAddToQueue}
+                  onTrackSelect={handleTrackSelectWrapped}
+                  onPlayNext={handlePlayNextWrapped}
+                  onAddToQueue={handleAddToQueueWrapped}
                   onLike={handleLikeTrack}
-                  onZapClick={playTrack}
+                  onZapClick={handleTrackSelectWrapped}
                   onSelectPlaylist={handleSelectPlaylist}
                   playlists={filteredPlaylists}
                   profiles={profiles}
@@ -1661,13 +1738,13 @@ export default function App() {
                   userStatuses={userStatuses}
                   statusHistory={statusHistory}
                   currentTrack={currentTrack}
-                  onTrackSelect={playTrack}
+                  onTrackSelect={handleTrackSelectWrapped}
                   profiles={profiles}
                   onViewUserLibrary={handleViewUserLibrary}
                   onOpenAlbum={handleNavigateToAlbum}
                   onOpenArtist={handleNavigateToArtist}
                   onPlayAlbum={handlePlayAlbum}
-                  onAddToQueue={handleAddToQueue}
+                  onAddToQueue={handleAddToQueueWrapped}
                   onCloneAlbum={handleCloneAlbum}
                   onCloneArtist={handleCloneArtist}
                   onEditAlbum={handleShowAlbumInfo}
@@ -1711,12 +1788,11 @@ export default function App() {
                   isOtherUser={!!viewingPubkey}
                   currentTrack={currentTrack}
                   isPlaying={isPlaying}
-                  onTrackSelect={playTrack}
-                  onPlayAlbum={handlePlayAlbum}
-                  onPlayNext={handlePlayNext}
-                  onAddToQueue={handleAddToQueue}
+                  onTrackSelect={handleTrackSelectWrapped}
+                  onPlayNext={handlePlayNextWrapped}
+                  onAddToQueue={handleAddToQueueWrapped}
                   onLike={handleLikeTrack}
-                  onZapClick={playTrack}
+                  onZapClick={handleTrackSelectWrapped}
                   onEditTrack={handleShowTrackInfo}
                   onEditAlbum={handleShowAlbumInfo}
                   onBroadcastTrack={handleBroadcastTrack}
@@ -1749,11 +1825,11 @@ export default function App() {
                     tracks={tracks}
                     currentTrack={currentTrack}
                     isPlaying={isPlaying}
-                    onTrackSelect={playTrack}
-                    onPlayNext={handlePlayNext}
-                    onAddToQueue={handleAddToQueue}
+                    onTrackSelect={handleTrackSelectWrapped}
+                    onPlayNext={handlePlayNextWrapped}
+                    onAddToQueue={handleAddToQueueWrapped}
                     onLike={handleLikeTrack}
-                    onZapClick={playTrack}
+                    onZapClick={handleTrackSelectWrapped}
                     onPlayPlaylist={handlePlayPlaylist}
                     onBackToLibrary={() => setActiveTab('library')}
                     onRemoveTrackFromPlaylist={handleRemoveTrackFromPlaylist}
@@ -1842,7 +1918,11 @@ export default function App() {
               onClose={() => {
                 setActiveLiveRoom(null);
                 setAuthorityMode('local');
+                setIsLive(false);
               }}
+              onApproveRequest={onApproveRequest}
+              onRejectRequest={onRejectRequest}
+              handledRequests={handledRequests}
             />
           </div>
         )}

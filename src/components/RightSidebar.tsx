@@ -7,10 +7,14 @@ import React, { memo, useState, useRef, useEffect } from 'react';
 import { 
   Send, 
   MessageSquare,
-  X
+  X,
+  Check,
+  Ban,
+  Plus
 } from 'lucide-react';
-import { LiveRoom, LiveChatMessage, NostrProfile } from '../types';
+import { LiveRoom, LiveChatMessage, NostrProfile, Track } from '../types';
 import { nostrClient } from '../utils/nostr';
+import AlbumArt from './AlbumArt';
 
 interface RightSidebarProps {
   room: LiveRoom;
@@ -19,6 +23,9 @@ interface RightSidebarProps {
   onSendMessage: (msg: string) => void;
   onClose: () => void;
   userProfile: NostrProfile | null;
+  onApproveRequest?: (msg: LiveChatMessage) => void;
+  onRejectRequest?: (msg: LiveChatMessage) => void;
+  handledRequests?: Set<string>;
 }
 
 const RightSidebar = memo(function RightSidebar({
@@ -27,7 +34,10 @@ const RightSidebar = memo(function RightSidebar({
   profiles,
   onSendMessage,
   onClose,
-  userProfile
+  userProfile,
+  onApproveRequest,
+  onRejectRequest,
+  handledRequests
 }: RightSidebarProps) {
   const [message, setMessage] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -103,6 +113,57 @@ const RightSidebar = memo(function RightSidebar({
             const isHost = msg.pubkey === room.id;
             const profile = profiles[msg.pubkey];
             const displayName = isMe ? (userProfile?.name || 'Me') : (profile?.name || 'Anon');
+
+            if (msg.request) {
+              const isHandled = handledRequests?.has(msg.id);
+              return (
+                <div key={msg.id} className="flex flex-col items-start space-y-2 py-1.5">
+                  <div className="flex items-center gap-1.5 px-1">
+                    <div className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
+                    <span className="text-[9px] font-black uppercase tracking-tight text-orange-500">
+                      {displayName} requested a song
+                    </span>
+                  </div>
+                  <div className="w-full bg-[#1A1A24] border border-white/10 rounded-2xl overflow-hidden flex flex-col shadow-lg animate-in slide-in-from-left-2 duration-300">
+                    <div className="flex items-center p-3 gap-3">
+                      <AlbumArt 
+                        src={msg.request.image} 
+                        className="w-12 h-12 rounded-xl object-cover shrink-0 shadow-md border border-white/5" 
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[11px] font-black text-white truncate tracking-tight">{msg.request.title}</p>
+                        <p className="text-[10px] text-zinc-500 font-bold truncate">{msg.request.artist}</p>
+                      </div>
+                    </div>
+                    
+                    {isLocalHost && !isHandled && (
+                      <div className="flex border-t border-white/5 h-10 divide-x divide-white/5">
+                        <button 
+                          onClick={() => onApproveRequest?.(msg)}
+                          className="flex-1 flex items-center justify-center gap-2 hover:bg-emerald-500/10 text-emerald-500 transition-all text-[10px] font-black uppercase tracking-widest cursor-pointer border-none bg-transparent active:scale-95"
+                        >
+                          <Check className="w-3 h-3" />
+                          Approve
+                        </button>
+                        <button 
+                          onClick={() => onRejectRequest?.(msg)}
+                          className="flex-1 flex items-center justify-center gap-2 hover:bg-rose-500/10 text-rose-500 transition-all text-[10px] font-black uppercase tracking-widest cursor-pointer border-none bg-transparent active:scale-95"
+                        >
+                          <Ban className="w-3 h-3" />
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                    
+                    {isHandled && (
+                      <div className="px-3 py-2 bg-white/5 text-[9px] font-black text-zinc-500 uppercase tracking-widest text-center border-t border-white/5 italic">
+                        Request Handled
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            }
 
             return (
               <div key={msg.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
