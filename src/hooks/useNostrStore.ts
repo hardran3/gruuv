@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, MusicalProfile, AlbumGroup, ActivityTask, LiveRoom, LiveChatMessage } from '../types';
+import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, MusicalProfile, AlbumGroup, ActivityTask, LiveRoom, LiveChatMessage, AppNotification } from '../types';
 import { nostrClient } from '../utils/nostr';
 import { 
   getAllTracks, 
@@ -48,6 +48,38 @@ export function useNostrStore(
   const [activeTasks, setActiveTasks] = useState<ActivityTask[]>([]);
   const [liveStations, setLiveStations] = useState<Record<string, LiveRoom>>({});
   const [liveChat, setLiveChat] = useState<LiveChatMessage[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+
+  const addNotification = useCallback((n: Omit<AppNotification, 'id' | 'timestamp'>) => {
+    const id = Math.random().toString(36).substr(2, 9);
+    const timestamp = Date.now();
+    const newNotification: AppNotification = { ...n, id, timestamp };
+    
+    setNotifications(prev => [...prev, newNotification]);
+
+    // Browser/OS Notification logic
+    if (document.visibilityState === 'hidden' || n.type === 'chat') {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(n.title, {
+          body: n.message,
+          icon: n.image || '/gruuv_logo.png'
+        });
+      }
+    }
+
+    // Auto-remove from UI
+    const duration = n.duration || (n.type === 'chat' ? 8000 : 5000);
+    setTimeout(() => {
+      setNotifications(prev => prev.filter(item => item.id !== id));
+    }, duration);
+  }, []);
+
+  const requestNotificationPermission = useCallback(async () => {
+    if ('Notification' in window && Notification.permission === 'default') {
+      await Notification.requestPermission();
+    }
+  }, []);
+
   const [globalFollows, setGlobalFollows] = useState<Record<string, string[]>>(() => {
     try {
       return JSON.parse(localStorage.getItem('gruuv_global_follows_cache') || '{}');
@@ -499,6 +531,7 @@ export function useNostrStore(
     liveStations,
     activeStations,
     liveChat,
+    notifications,
     setLiveChat,
     setTracks,
     setPlaylists,
@@ -509,6 +542,8 @@ export function useNostrStore(
     setLibraryMode,
     setCommunityPubkeys,
     setActiveTasks,
+    addNotification,
+    requestNotificationPermission,
     startTask,
     updateTask,
     completeTask,

@@ -23,10 +23,12 @@ import PlaylistEditor from './components/PlaylistEditor';
 import IdentityModal from './components/IdentityModal';
 import OnboardingModal from './components/OnboardingModal';
 import WelcomeModal from './components/WelcomeModal';
+import NotificationToast from './components/NotificationToast';
 import { nostrClient } from './utils/nostr';
-import { saveTrack, savePlaylist, getAllTracks } from './utils/db';
+import { saveTrack, savePlaylist, getAllTracks, getTrackBySHA256AndPubkey } from './utils/db';
 import { 
-  mergeTrackBatches
+  mergeTrackBatches,
+  normalizeFormat
 } from './utils/grouping';
 import { useAudioEngine } from './hooks/useAudioEngine';
 import { useNostrStore } from './hooks/useNostrStore';
@@ -124,6 +126,7 @@ export default function App() {
     liveStations,
     activeStations,
     liveChat,
+    notifications,
     setLiveChat,
     setTracks,
     setPlaylists,
@@ -132,6 +135,8 @@ export default function App() {
     setLibraryMode,
     setCommunityPubkeys,
     setActiveTasks,
+    addNotification,
+    requestNotificationPermission,
     startTask,
     updateTask,
     completeTask,
@@ -363,8 +368,8 @@ export default function App() {
       const toClone: Track[] = [];
 
       for (const versions of Array.from(tracksByTitle.values())) {
-        const mp3Versions = versions.filter(v => (v.format || '').toLowerCase() === 'mp3');
-        const flacVersions = versions.filter(v => (v.format || '').toLowerCase() === 'flac');
+        const mp3Versions = versions.filter(v => normalizeFormat(v.format || '').toLowerCase() === 'mp3');
+        const flacVersions = versions.filter(v => normalizeFormat(v.format || '').toLowerCase() === 'flac');
 
         if (mp3Versions.length > 0) {
           // Song already has an MP3 version. Pick the best one and clone to library.
@@ -386,8 +391,7 @@ export default function App() {
           message: `Adding existing MP3: "${track.title}"...`
         });
 
-        const allLocalTracks = await getAllTracks();
-        const existing = allLocalTracks.find(t => t.sha256 === track.sha256 && t.pubkey === userProfile.pubkey);
+        const existing = await getTrackBySHA256AndPubkey(track.sha256 || '', userProfile.pubkey);
         
         if (!existing) {
           await nostrClient.cloneTrackToLibrary(track, userProfile);
@@ -533,12 +537,7 @@ export default function App() {
             throw new Error('All Blossom servers failed during conversion.');
           }
 
-          // 6. Background Mirroring
-          nostrClient.mirrorToAllBlossomServers(cdnUrl, sha256Hex, undefined, mp3File.size);
-
-          // 7. Check Local DB and Publish
-          const allLocalTracks = await getAllTracks();
-          const existing = allLocalTracks.find(t => t.sha256 === sha256Hex && t.pubkey === userProfile.pubkey);
+          const existing = await getTrackBySHA256AndPubkey(sha256Hex, userProfile.pubkey);
           
           if (!existing) {
             const trackData: any = {
@@ -1013,30 +1012,31 @@ export default function App() {
 
     let successCount = 0;
     let failCount = 0;
+    const clonedBatch: Track[] = [];
 
     try {
       for (let i = 0; i < tracksToClone.length; i++) {
         const track = tracksToClone[i];
         try {
           const clonedTrack = await nostrClient.cloneTrackToLibrary(track, userProfile);
-          
-          setTracks(prev => {
-            const updated = upsertTrack(clonedTrack, prev, userProfile.pubkey);
-            // Cache to local DB
-            saveTrack(clonedTrack, userProfile.pubkey).catch(err => console.error('Failed to cache cloned album track:', err));
-            return updated;
-          });
+          await saveTrack(clonedTrack, userProfile.pubkey);
+          clonedBatch.push(clonedTrack);
           
           successCount++;
           const progress = ((i + 1) / tracksToClone.length) * 100;
           updateTask(taskId, { progress });
 
           // Small delay between clones to avoid overwhelming the extension/relays
-          await nostrClient.sleep(350);
+          await nostrClient.sleep(1500);
         } catch (err) {
           console.error(`Failed to clone track "${track.title}":`, err);
           failCount++;
         }
+      }
+
+      // Single batched state update — one re-render instead of N
+      if (clonedBatch.length > 0) {
+        setTracks(prev => mergeTrackBatches(clonedBatch, prev, userProfile.pubkey));
       }
 
       if (failCount === 0) {
@@ -1074,28 +1074,30 @@ export default function App() {
 
     let successCount = 0;
     let failCount = 0;
+    const clonedBatch: Track[] = [];
 
     try {
       for (let i = 0; i < tracksToClone.length; i++) {
         const track = tracksToClone[i];
         try {
           const clonedTrack = await nostrClient.cloneTrackToLibrary(track, userProfile);
-          setTracks(prev => {
-            const updated = upsertTrack(clonedTrack, prev, userProfile.pubkey);
-            // Cache to local DB
-            saveTrack(clonedTrack, userProfile.pubkey).catch(err => console.error('Failed to cache cloned artist track:', err));
-            return updated;
-          });
+          await saveTrack(clonedTrack, userProfile.pubkey);
+          clonedBatch.push(clonedTrack);
           
           successCount++;
           const progress = ((i + 1) / tracksToClone.length) * 100;
           updateTask(taskId, { progress });
 
-          await nostrClient.sleep(350);
+          await nostrClient.sleep(1500);
         } catch (err) {
           console.error(`Failed to clone track "${track.title}":`, err);
           failCount++;
         }
+      }
+
+      // Single batched state update — one re-render instead of N
+      if (clonedBatch.length > 0) {
+        setTracks(prev => mergeTrackBatches(clonedBatch, prev, userProfile.pubkey));
       }
 
       if (failCount === 0) {
@@ -1248,16 +1250,69 @@ export default function App() {
     return () => clearInterval(interval);
   }, [activeUsersPubkeys, profiles]);
 
-  // Refresh statuses for active users: throttled to at most once every 30 seconds to prevent relay flooding
-  const lastStatusFetchRef = useRef<number>(0);
+  // Sync chat messages to global notifications if they arrive while sidebar is closed
+  const lastProcessedChatIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (activeUsersPubkeys.length === 0) return;
-    const now = Date.now();
-    if (now - lastStatusFetchRef.current > 30000) {
-      lastStatusFetchRef.current = now;
-      nostrClient.fetchUserStatuses(activeUsersPubkeys);
+    if (liveChat.length > 0) {
+      const latest = liveChat[liveChat.length - 1];
+      if (latest.id !== lastProcessedChatIdRef.current) {
+        lastProcessedChatIdRef.current = latest.id;
+        
+        // Only notify if not from self and sidebar is closed
+        if (latest.pubkey !== userProfile?.pubkey && activeTab !== 'live-session') {
+          const profile = profiles[latest.pubkey];
+          addNotification({
+            type: 'chat',
+            title: `Message from ${profile?.name || 'Anon'}`,
+            message: latest.content,
+            image: profile?.picture,
+            data: { roomId: latest.roomId }
+          });
+        }
+      }
     }
-  }, [activeUsersPubkeys]);
+  }, [liveChat, activeTab, userProfile?.pubkey, profiles, addNotification]);
+
+  // Request OS Notification permission on login
+  useEffect(() => {
+    if (userProfile && !userProfile.isGuest) {
+      requestNotificationPermission();
+    }
+  }, [userProfile, requestNotificationPermission]);
+
+  // Notify on track change
+  const lastNotifiedTrackIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (currentTrack && currentTrack.id !== lastNotifiedTrackIdRef.current) {
+      lastNotifiedTrackIdRef.current = currentTrack.id;
+      
+      // Only notify if app is hidden or user hasn't interacted for a while
+      // Or just always notify for a nice "Now Playing" pop
+      addNotification({
+        type: 'playback',
+        title: 'Now Playing',
+        message: `${currentTrack.title} — ${currentTrack.artist}`,
+        image: currentTrack.image,
+        duration: 3000
+      });
+    }
+  }, [currentTrack, addNotification]);
+
+  // Task success/fail notifications
+  const lastProcessedTasksRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    activeTasks.forEach(task => {
+      if ((task.status === 'success' || task.status === 'failed') && !lastProcessedTasksRef.current.has(task.id)) {
+        lastProcessedTasksRef.current.add(task.id);
+        addNotification({
+          type: task.status === 'success' ? 'task_success' : 'task_failed',
+          title: task.status === 'success' ? 'Task Complete' : 'Task Failed',
+          message: task.message || task.label,
+          duration: 4000
+        });
+      }
+    });
+  }, [activeTasks, addNotification]);
 
   const handleBroadcastTrack = async (track: Track) => {
     if (!userProfile) {
@@ -1320,7 +1375,7 @@ export default function App() {
           updateTask(taskId, { progress });
 
           // Small delay to prevent extension rate limiting
-          await nostrClient.sleep(300);
+          await nostrClient.sleep(1500);
         } catch (e) {
           console.warn(`Failed to broadcast track ${track.title}`, e);
         }
@@ -1529,6 +1584,7 @@ export default function App() {
                   onCloneAlbum={handleCloneAlbum}
                   onCloneArtist={handleCloneArtist}
                   onEditAlbum={handleShowAlbumInfo}
+                  onConvertFlac={handleConvertFlacAlbum}
                   onBroadcastTrack={handleBroadcastTrack}
                   onBroadcastAlbum={handleBroadcastAlbum}
                   userPubkey={userProfile?.pubkey}
@@ -2042,6 +2098,14 @@ export default function App() {
           onClose={handleCloseWelcomeModal}
         />
       )}
+
+      {/* Global Notifications */}
+      <NotificationToast 
+        notifications={notifications} 
+        onDismiss={(id) => {
+          // Manual dismiss (implementation within hook handles auto-dismiss)
+        }} 
+      />
     </div>
   );
 }

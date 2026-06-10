@@ -246,3 +246,16 @@ export interface LiveChatMessage {
   createdAt: number;
   roomId: string;
 }
+
+export type NotificationType = 'chat' | 'playback' | 'task_success' | 'task_failed' | 'info';
+
+export interface AppNotification {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  image?: string;
+  timestamp: number;
+  duration?: number; // ms to show in UI
+  data?: any; // extra info
+}
