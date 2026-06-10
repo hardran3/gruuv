@@ -1442,9 +1442,9 @@ export default function App() {
 
   const [handledRequests, setHandledRequests] = useState<Set<string>>(new Set());
 
-  const handleSendTrackRequest = useCallback((track: Track) => {
+  const handleSendTrackRequest = useCallback(async (track: Track) => {
     if (authorityMode === 'guest' && activeLiveRoom) {
-      nostrClient.publishChatMessage(JSON.stringify({
+      const payload = JSON.stringify({
         type: 'track_request',
         track: {
           id: track.id,
@@ -1457,7 +1457,25 @@ export default function App() {
           duration: track.duration,
           pubkey: track.pubkey
         }
-      }), activeLiveRoom.id);
+      });
+      
+      const signed = await nostrClient.publishChatMessage(payload, activeLiveRoom.id);
+      
+      // Optimistic UI update
+      if (signed) {
+        setLiveChat(prev => {
+          if (prev.some(m => m.id === signed.id)) return prev;
+          return [...prev, { 
+            id: signed.id, 
+            pubkey: signed.pubkey, 
+            content: signed.content, 
+            createdAt: signed.created_at, 
+            roomId: activeLiveRoom.id,
+            request: track
+          }].slice(-100);
+        });
+      }
+
       addNotification({
         id: `req-sent-${Date.now()}`,
         title: 'Request Sent',
@@ -1466,7 +1484,7 @@ export default function App() {
         timestamp: Date.now()
       });
     }
-  }, [authorityMode, activeLiveRoom, addNotification]);
+  }, [authorityMode, activeLiveRoom, addNotification, setLiveChat]);
 
   const handleTrackSelectWrapped = useCallback((track: Track) => {
     if (authorityMode === 'guest') {
@@ -1912,8 +1930,21 @@ export default function App() {
               chat={liveChat.filter(m => (m as any).roomId === activeLiveRoom.id)}
               profiles={profiles}
               userProfile={userProfile}
-              onSendMessage={(msg) => {
-                nostrClient.publishChatMessage(msg, activeLiveRoom.id);
+              onSendMessage={async (msg) => {
+                const signed = await nostrClient.publishChatMessage(msg, activeLiveRoom.id);
+                // Optimistic UI update
+                if (signed) {
+                  setLiveChat(prev => {
+                    if (prev.some(m => m.id === signed.id)) return prev;
+                    return [...prev, { 
+                      id: signed.id, 
+                      pubkey: signed.pubkey, 
+                      content: signed.content, 
+                      createdAt: signed.created_at, 
+                      roomId: activeLiveRoom.id 
+                    }].slice(-100);
+                  });
+                }
               }}
               onClose={() => {
                 setActiveLiveRoom(null);
