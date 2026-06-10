@@ -142,6 +142,8 @@ export function useNostrStore(
   const pendingStatusesRef = useRef<UserStatus[]>([]);
   const pendingGlobalFollowsRef = useRef<Record<string, string[]>>({});
   const pendingProfilesRef = useRef<Record<string, NostrProfile>>({});
+  const pendingLiveStationsRef = useRef<Record<string, { pk: string, data: any, type: 'playlist' | 'status', createdAt: number, roomId?: string }>>({});
+  const pendingLiveChatRef = useRef<Array<{pk: string, msg: any}>>([]);
   
   const mergeWorkerRef = useRef<Worker | null>(null);
   const isWorkerBusyRef = useRef<boolean>(false);
@@ -173,7 +175,9 @@ export function useNostrStore(
       pendingPlaylistsRef.current.length +
       pendingStatusesRef.current.length +
       Object.keys(pendingProfilesRef.current).length +
-      Object.keys(pendingGlobalFollowsRef.current).length;
+      Object.keys(pendingGlobalFollowsRef.current).length +
+      Object.keys(pendingLiveStationsRef.current).length +
+      pendingLiveChatRef.current.length;
 
     if (pendingCount === 0) return;
 
@@ -297,6 +301,83 @@ export function useNostrStore(
       const toCache = mode === 'all' ? batch : (mode === 'library' && activePubkey ? batch.filter(p => p.creator === activePubkey) : []);
       if (toCache.length > 0) savePlaylistsBatch(toCache).catch(() => {});
     }
+
+    // Process Live Stations
+    const stationPendingIds = Object.keys(pendingLiveStationsRef.current);
+    if (stationPendingIds.length > 0) {
+      const batch = { ...pendingLiveStationsRef.current };
+      pendingLiveStationsRef.current = {};
+      setLiveStations(prev => {
+        const next = { ...prev };
+        let changed = false;
+        Object.entries(batch).forEach(([id, update]) => {
+          const { pk, data, type, createdAt } = update;
+          unprocessedPubkeysRef.current.add(pk);
+          const existing = next[id];
+          
+          if (type === 'playlist') {
+            if (existing && createdAt <= (existing as any).playlistLastUpdate) return;
+            const room = existing || { id, host: pk, title: data, queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
+            next[id] = { 
+              ...room, 
+              queue: data.queue || data, // data is the queue if using old-style, or has queue property
+              title: data.title || room.title,
+              playlistLastUpdate: createdAt,
+              lastUpdate: Math.max(room.lastUpdate, createdAt)
+            };
+            changed = true;
+          } else if (type === 'status') {
+            if (existing && createdAt <= (existing as any).stateLastUpdate) return;
+            const room = existing || { id, host: pk, title: 'Live Station', queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
+            next[id] = { 
+              ...room, 
+              currentTrackId: data.sha256, 
+              position: data.position, 
+              status: data.status, 
+              lastUpdate: Math.max(room.lastUpdate, data.createdAt || createdAt),
+              stateLastUpdate: createdAt
+            };
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    }
+
+    // Process Live Chat
+    if (pendingLiveChatRef.current.length > 0) {
+      const batch = [...pendingLiveChatRef.current];
+      pendingLiveChatRef.current = [];
+      setLiveChat(prev => {
+        let next = [...prev];
+        let changed = false;
+        batch.forEach(({ pk, msg }) => {
+          unprocessedPubkeysRef.current.add(pk);
+          if (next.some(m => m.id === msg.id)) return;
+
+          let requestData: Track | undefined;
+          if (msg.content.startsWith('{')) {
+            try {
+              const parsed = JSON.parse(msg.content);
+              if (parsed.type === 'track_request' && parsed.track) {
+                requestData = parsed.track;
+              }
+            } catch (_) {}
+          }
+
+          next.push({ 
+            id: msg.id, 
+            pubkey: pk, 
+            content: msg.content, 
+            createdAt: msg.createdAt, 
+            roomId: msg.roomId,
+            request: requestData
+          });
+          changed = true;
+        });
+        return changed ? next.slice(-100) : prev;
+      });
+    }
   }, [isPlaying, userProfile?.pubkey, connectionSettings]);
 
   const batchTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -362,77 +443,18 @@ export function useNostrStore(
         (pl) => { pendingPlaylistsRef.current.push(pl); nostrClient.setLastKnownTimestamp(pl.createdAt); scheduleBatchUpdate(); },
         (s) => { pendingStatusesRef.current.push(s); scheduleBatchUpdate(); },
         (pk, queue, title, createdAt, roomId) => {
-          unprocessedPubkeysRef.current.add(pk);
           const id = roomId || pk;
-          setLiveStations(prev => {
-            const existing = prev[id];
-            if (existing && createdAt <= (existing as any).playlistLastUpdate) {
-              return prev;
-            }
-            const room = existing || { id, host: pk, title, queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
-            return { 
-              ...prev, 
-              [id]: { 
-                ...room, 
-                queue, 
-                title, 
-                playlistLastUpdate: createdAt,
-                lastUpdate: Math.max(room.lastUpdate, createdAt)
-              } 
-            };
-          });
+          pendingLiveStationsRef.current[id] = { pk, data: { queue, title }, type: 'playlist', createdAt, roomId };
           scheduleBatchUpdate();
         },
         (pk, state, createdAt, roomId) => {
-          unprocessedPubkeysRef.current.add(pk);
           const id = roomId || pk;
-          setLiveStations(prev => {
-            const existing = prev[id];
-            if (existing && createdAt <= (existing as any).stateLastUpdate) {
-              return prev;
-            }
-            const room = existing || { id, host: pk, title: 'Live Station', queue: [], status: 'PAUSED', position: 0, lastUpdate: 0 };
-            return { 
-              ...prev, 
-              [id]: { 
-                ...room, 
-                currentTrackId: state.sha256, 
-                position: state.position, 
-                status: state.status, 
-                lastUpdate: Math.max(room.lastUpdate, state.createdAt || createdAt),
-                stateLastUpdate: createdAt
-              } 
-            };
-          });
+          pendingLiveStationsRef.current[id] = { pk, data: state, type: 'status', createdAt, roomId };
           scheduleBatchUpdate();
         },
         (pk, msg) => {
-          unprocessedPubkeysRef.current.add(pk);
-          
-          let requestData: Track | undefined;
-          if (msg.content.startsWith('{')) {
-            try {
-              const parsed = JSON.parse(msg.content);
-              if (parsed.type === 'track_request' && parsed.track) {
-                requestData = parsed.track;
-              }
-            } catch (_) {
-              // Not a valid JSON request, treat as normal text
-            }
-          }
-
-          setLiveChat(prev => {
-            const exists = prev.some(m => m.id === msg.id);
-            if (exists) return prev;
-            return [...prev, { 
-              id: msg.id, 
-              pubkey: pk, 
-              content: msg.content, 
-              createdAt: msg.createdAt, 
-              roomId: msg.roomId,
-              request: requestData
-            }].slice(-100);
-          });
+          pendingLiveChatRef.current.push({ pk, msg });
+          scheduleBatchUpdate();
         }
       );
       nostrClient.registerCommunityListCallback(setCommunityPubkeys);
