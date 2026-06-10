@@ -78,29 +78,30 @@ const Settings = memo(function Settings({
     const allConfigured = Array.from(new Set([...defaultServers, ...userServers])).map(s => s.replace(/\/+$/, ''));
 
     const stats = allConfigured.map(serverUrl => {
-      let songs = 0;
-      let images = 0;
+      const uniqueHashes = new Set<string>();
+      const uniqueImages = new Set<string>();
 
       tracks.forEach(track => {
         if (track.deleted) return;
         
-        let hasSong = false;
+        let hostedHere = false;
         if (isServerMatch(track.url, serverUrl)) {
-          hasSong = true;
+          hostedHere = true;
         } else if (track.fallbackUrls) {
-          hasSong = track.fallbackUrls.some(fbUrl => isServerMatch(fbUrl, serverUrl));
+          hostedHere = track.fallbackUrls.some(fbUrl => isServerMatch(fbUrl, serverUrl));
         }
 
-        if (hasSong) {
-          songs++;
+        if (hostedHere) {
+          // Deduplicate by SHA-256 hash if available, otherwise fallback to ID
+          uniqueHashes.add(track.sha256 || track.id);
         }
 
-        if (isServerMatch(track.image, serverUrl)) {
-          images++;
+        if (track.image && isServerMatch(track.image, serverUrl)) {
+          uniqueImages.add(track.image);
         }
       });
 
-      return { url: serverUrl, songs, images };
+      return { url: serverUrl, songs: uniqueHashes.size, images: uniqueImages.size };
     });
 
     return stats;
