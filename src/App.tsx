@@ -28,7 +28,8 @@ import { nostrClient } from './utils/nostr';
 import { saveTrack, savePlaylist, getAllTracks, getTrackBySHA256AndPubkey } from './utils/db';
 import { 
   mergeTrackBatches,
-  normalizeFormat
+  normalizeFormat,
+  groupTracksByVersion
 } from './utils/grouping';
 import { useAudioEngine } from './hooks/useAudioEngine';
 import { useNostrStore } from './hooks/useNostrStore';
@@ -259,21 +260,25 @@ export default function App() {
       targetTracks = tracks.filter(t => !t.deleted);
     }
 
-      const numTracks = targetTracks.length;
-      const totalDuration = targetTracks.reduce((sum, t) => sum + (t.duration || 0), 0);
-      const uniqueArtists = new Set(targetTracks.map(t => t.artist).filter(Boolean)).size;
-      const totalSize = targetTracks.reduce((sum, t) => sum + (t.size || 0), 0);
+    // Deduplicate tracks by content before calculating stats
+    const trackGroups = groupTracksByVersion(targetTracks, connectionSettings.audioSettings, userProfile?.pubkey);
+    const deduplicatedTracks = trackGroups.map(g => g.bestVersion);
 
-      // Format duration
-      let durationStr = '0m';
-      if (totalDuration > 0) {
-        const hrs = Math.floor(totalDuration / 3600);
-        const mins = Math.floor((totalDuration % 3600) / 60);
-        durationStr = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
-      }
+    const numTracks = deduplicatedTracks.length;
+    const totalDuration = deduplicatedTracks.reduce((sum, t) => sum + (t.duration || 0), 0);
+    const uniqueArtists = new Set(deduplicatedTracks.map(t => t.artist).filter(Boolean)).size;
+    const totalSize = deduplicatedTracks.reduce((sum, t) => sum + (t.size || 0), 0);
 
-      // Format size
-      let sizeStr = '0 MB';
+    // Format duration
+    let durationStr = '0m';
+    if (totalDuration > 0) {
+      const hrs = Math.floor(totalDuration / 3600);
+      const mins = Math.floor((totalDuration % 3600) / 60);
+      durationStr = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+    }
+
+    // Format size
+    let sizeStr = '0 MB';
     if (totalSize > 0) {
       const gb = totalSize / (1024 * 1024 * 1024);
       if (gb >= 0.1) {
@@ -292,7 +297,7 @@ export default function App() {
       sizeStr
     });
     lastStatsUpdateRef.current = now;
-  }, [tracks, isScanning, activeTab, viewingPubkey, userProfile?.pubkey, libraryMode, communityPubkeys]);
+  }, [tracks, isScanning, activeTab, viewingPubkey, userProfile?.pubkey, libraryMode, communityPubkeys, connectionSettings.audioSettings]);
 
   // Use headerStats instead of useMemo to avoid blocking the render loop
   const stats = headerStats;
