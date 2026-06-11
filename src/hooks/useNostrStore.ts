@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, MusicalProfile, AlbumGroup, ActivityTask, LiveRoom, LiveChatMessage, AppNotification } from '../types';
+import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, MusicalProfile, AlbumGroup, TrackGroup, ActivityTask, LiveRoom, LiveChatMessage, AppNotification } from '../types';
 import { nostrClient } from '../utils/nostr';
 import { 
   getAllTracks, 
@@ -47,23 +47,9 @@ export function useNostrStore(
   const [topTracks, setTopTracks] = useState<Track[]>([]);
   const [activeTasks, setActiveTasks] = useState<ActivityTask[]>([]);
   const [isAppInitializing, setIsAppInitializing] = useState(true);
-  const [isInitialSync, setIsInitialSync] = useState(true);
-  const [ingestedCount, setIngestedCount] = useState(0);
   const [liveStations, setLiveStations] = useState<Record<string, LiveRoom>>({});
   const [liveChat, setLiveChat] = useState<LiveChatMessage[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [libraryPresence, setLibraryPresence] = useState<Set<string>>(new Set());
-  const [communityPresence, setCommunityPresence] = useState<Set<string>>(new Set());
-  const [networkStats, setNetworkStats] = useState({ numTracks: 0, durationStr: '0m', uniqueArtists: 0, sizeStr: '0 MB' });
-  const [libraryStats, setLibraryStats] = useState({ numTracks: 0, durationStr: '0m', uniqueArtists: 0, sizeStr: '0 MB' });
-
-  const libraryPresenceRef = useRef<Set<string>>(new Set());
-  const communityPresenceRef = useRef<Set<string>>(new Set());
-  const globalContentSeenRef = useRef<Set<string>>(new Set());
-  const statsCountersRef = useRef({ 
-    global: { totalDuration: 0, totalSize: 0, artists: new Set<string>() },
-    library: { totalDuration: 0, totalSize: 0, artists: new Set<string>(), count: 0 }
-  });
 
   const addNotification = useCallback((n: Omit<AppNotification, 'id' | 'timestamp'>) => {
     const id = Math.random().toString(36).substr(2, 9);
@@ -216,14 +202,6 @@ export function useNostrStore(
       lastSettingsRef.current = settingsKey;
       albumsRef.current = [];
       trackGroupsRef.current = [];
-      libraryPresenceRef.current = new Set();
-      communityPresenceRef.current = new Set();
-      globalContentSeenRef.current = new Set();
-      statsCountersRef.current = { 
-        global: { totalDuration: 0, totalSize: 0, artists: new Set<string>() },
-        library: { totalDuration: 0, totalSize: 0, artists: new Set<string>(), count: 0 }
-      };
-      lastFullFlushRef.current = 0;
     }
 
     const mode = connectionSettings.cacheMode || 'all';
@@ -331,69 +309,10 @@ export function useNostrStore(
       const updatedGroups = groupTracksByVersion(batch, connectionSettings.audioSettings, activePubkey, trackGroupsRef.current);
       trackGroupsRef.current = updatedGroups;
 
-      // INCREMENTAL Presence & Stats: Update the background counters/sets using ONLY the new batch
-      batch.forEach(t => {
-        if (t.deleted) return;
-        
-        const isMine = t.pubkey === activePubkey || (t.seenPubkeys && t.seenPubkeys.includes(activePubkey));
-        const key = t.sha256 || t.id;
-
-        // Global Stats (Deduplicated by content hash/ID)
-        if (!globalContentSeenRef.current.has(key)) {
-          globalContentSeenRef.current.add(key);
-          statsCountersRef.current.global.totalDuration += (t.duration || 0);
-          statsCountersRef.current.global.totalSize += (t.size || 0);
-          if (t.artist) statsCountersRef.current.global.artists.add(t.artist.toLowerCase().trim());
-        }
-
-        // Library Stats & Presence (Deduplicated by content hash/ID)
-        if (isMine) {
-          if (!libraryPresenceRef.current.has(key)) {
-            statsCountersRef.current.library.totalDuration += (t.duration || 0);
-            statsCountersRef.current.library.totalSize += (t.size || 0);
-            if (t.artist) statsCountersRef.current.library.artists.add(t.artist.toLowerCase().trim());
-            statsCountersRef.current.library.count++;
-            libraryPresenceRef.current.add(key);
-          }
-        } else {
-          communityPresenceRef.current.add(key);
-        }
-      });
-
-      const nowMs = Date.now();
-      const shouldForceFlush = isInitialSync && (nowMs - lastFullFlushRef.current > 5000);
-
-      // SILENT INGESTION: Only update the main state if we are NOT in the initial sync phase (or every 5s)
-      if (!isInitialSync || shouldForceFlush) {
-        setTracksState(next);
-        setAlbums(updatedAlbums);
-        setTopTracks(updatedGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
-        
-        // Update presence states
-        setLibraryPresence(new Set(libraryPresenceRef.current));
-        setCommunityPresence(new Set(communityPresenceRef.current));
-
-        // Format and update both sets of header stats
-        const formatStats = (c: any, count: number) => {
-          const hrs = Math.floor(c.totalDuration / 3600);
-          const mins = Math.floor((c.totalDuration % 3600) / 60);
-          const gb = c.totalSize / (1024 * 1024 * 1024);
-          return {
-            numTracks: count,
-            durationStr: hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`,
-            uniqueArtists: c.artists.size,
-            sizeStr: gb >= 0.1 ? `${gb.toFixed(2)} GB` : `${(c.totalSize / (1024 * 1024)).toFixed(1)} MB`
-          };
-        };
-
-        setNetworkStats({ ...formatStats(statsCountersRef.current.global, globalContentSeenRef.current.size), label: 'Network Size' });
-        setLibraryStats({ ...formatStats(statsCountersRef.current.library, statsCountersRef.current.library.count), label: 'Library Size' });
-
-        lastFullFlushRef.current = nowMs;
-      } else {
-        // Just update the simple counter for the splash screen
-        setIngestedCount(next.length);
-      }
+      // Direct state updates (throttled by scheduleBatchUpdate)
+      setTracksState(next);
+      setAlbums(updatedAlbums);
+      setTopTracks(updatedGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
 
       const toCache = mode === 'all' ? batch : (mode === 'library' && activePubkey ? batch.filter(t => t.pubkey === activePubkey || (t.seenPubkeys && t.seenPubkeys.includes(activePubkey))) : []);
       if (toCache.length > 0) saveTracksBatch(toCache, activePubkey).catch(() => {});
@@ -417,7 +336,7 @@ export function useNostrStore(
       setLiveStations(prev => {
         const next = { ...prev };
         let changed = false;
-        Object.entries(batch).forEach(([id, update]) => {
+        Object.entries(batch).forEach(([id, update]: [string, any]) => {
           const { pk, data, type, createdAt } = update;
           unprocessedPubkeysRef.current.add(pk);
           const existing = next[id];
@@ -490,14 +409,14 @@ export function useNostrStore(
   const batchTimerRef = useRef<NodeJS.Timeout | null>(null);
   const scheduleBatchUpdate = useCallback(() => {
     if (!batchTimerRef.current) {
-      // Dynamic Throttle: 5s during initial sync, 1s otherwise
-      const delay = isInitialSync ? 5000 : 1000;
+      // Simple Throttle: 5s during scan, 1s otherwise
+      const delay = isScanning ? 5000 : 1000;
       batchTimerRef.current = setTimeout(() => {
         batchTimerRef.current = null;
         flushBatchUpdates();
       }, delay);
     }
-  }, [flushBatchUpdates, isInitialSync]);
+  }, [flushBatchUpdates, isScanning]);
 
   // Initialization & Callbacks
   const isAppDataInitializedRef = useRef(false);
@@ -529,34 +448,6 @@ export function useNostrStore(
         setTracksState(sorted);
         tracksRef.current = sorted;
         
-        // INITIAL SCAN: Populate presence sets and stats counters from local cache
-        const libraryStatsSeen = new Set<string>();
-        sorted.forEach(t => {
-          if (t.deleted) return;
-          const isMine = t.pubkey === activePubkey || (t.seenPubkeys && t.seenPubkeys.includes(activePubkey));
-          const key = t.sha256 || t.id;
-          
-          if (isMine) libraryPresenceRef.current.add(key);
-          else communityPresenceRef.current.add(key);
-
-          // CONTENT DEDUPLICATION for statistics
-          if (!globalContentSeenRef.current.has(key)) {
-            globalContentSeenRef.current.add(key);
-            statsCountersRef.current.global.totalDuration += (t.duration || 0);
-            statsCountersRef.current.global.totalSize += (t.size || 0);
-            if (t.artist) statsCountersRef.current.global.artists.add(t.artist.toLowerCase().trim());
-          }
-
-          // Library stats
-          if (isMine && !libraryStatsSeen.has(key)) {
-            libraryStatsSeen.add(key);
-            statsCountersRef.current.library.totalDuration += (t.duration || 0);
-            statsCountersRef.current.library.totalSize += (t.size || 0);
-            if (t.artist) statsCountersRef.current.library.artists.add(t.artist.toLowerCase().trim());
-            statsCountersRef.current.library.count++;
-          }
-        });
-
         // Initialize albums and top tracks from cache
         const initialAlbums = groupTracksIntoAlbums(sorted, connectionSettings.audioSettings, activePubkey);
         albumsRef.current = initialAlbums;
@@ -565,25 +456,6 @@ export function useNostrStore(
         const trackGroups = groupTracksByVersion(sorted, connectionSettings.audioSettings, activePubkey);
         trackGroupsRef.current = trackGroups;
         setTopTracks(trackGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
-
-        // Push initial presence and stats to state
-        setLibraryPresence(new Set(libraryPresenceRef.current));
-        setCommunityPresence(new Set(communityPresenceRef.current));
-        
-        const formatStats = (c: any, count: number) => {
-          const hrs = Math.floor(c.totalDuration / 3600);
-          const mins = Math.floor((c.totalDuration % 3600) / 60);
-          const gb = c.totalSize / (1024 * 1024 * 1024);
-          return {
-            numTracks: count,
-            durationStr: hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`,
-            uniqueArtists: c.artists.size,
-            sizeStr: gb >= 0.1 ? `${gb.toFixed(2)} GB` : `${(c.totalSize / (1024 * 1024)).toFixed(1)} MB`
-          };
-        };
-
-        setNetworkStats({ ...formatStats(statsCountersRef.current.global, globalContentSeenRef.current.size), label: 'Network Size' });
-        setLibraryStats({ ...formatStats(statsCountersRef.current.library, statsCountersRef.current.library.count), label: 'Library Size' });
 
         const maxTs = Math.max(...sorted.map(t => t.createdAt));
         if (maxTs > 0) nostrClient.setLastKnownTimestamp(maxTs);
@@ -595,28 +467,8 @@ export function useNostrStore(
         setProfiles(prev => ({ ...profileMap, ...prev }));
       }
 
-      // App is now ready for basic interaction (local data loaded)
+      // App is now ready for basic interaction
       setIsAppInitializing(false);
-
-      // Register definitive sync complete callback
-      nostrClient.registerSyncCompleteCallback(() => {
-        console.log("[Performance] Ininitial relay sync (EOSE) complete. Transitioning to real-time.");
-        setIsInitialSync(false);
-        // Force a final flush to ensure UI is perfectly in sync
-        flushBatchUpdates();
-      });
-
-      // Fail-safe: End initial sync mode after 15 seconds if EOSE is slow but we have data
-      setTimeout(() => {
-        setIsInitialSync(prev => {
-          if (prev) {
-            console.log("[Performance] Fail-safe sync timeout triggered.");
-            // One final flush on exit
-            flushBatchUpdates();
-          }
-          return false;
-        });
-      }, 15000);
 
       // Callbacks
       nostrClient.registerCallbacks(
@@ -757,13 +609,7 @@ export function useNostrStore(
     activeTasks,
     globalFollows,
     followersCount,
-    libraryPresence,
-    communityPresence,
-    networkStats,
-    libraryStats,
     isAppInitializing,
-    isInitialSync,
-    ingestedCount,
     libraryMode,
     requestedProfilesRef,
     liveStations,

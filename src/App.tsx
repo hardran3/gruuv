@@ -122,13 +122,7 @@ export default function App() {
     activeTasks,
     globalFollows,
     followersCount,
-    libraryPresence,
-    communityPresence,
-    networkStats,
-    libraryStats,
     isAppInitializing,
-    isInitialSync,
-    ingestedCount,
     libraryMode,
     requestedProfilesRef,
     liveStations,
@@ -168,6 +162,105 @@ export default function App() {
     handleSetActiveTab
   } = useNavigation(playlists);
 
+  // Real-time stats that match the list perfectly
+  const [headerStats, setHeaderStats] = useState({ label: '', numTracks: 0, durationStr: '0m', uniqueArtists: 0, sizeStr: '0 MB' });
+  const lastStatsUpdateRef = useRef<number>(0);
+
+  // Sync header stats with tracks, throttled for performance
+  useEffect(() => {
+    const now = Date.now();
+    const isLibrary = activeTab === 'library';
+    
+    // Simple 5-second throttle during scan to keep CPU cool
+    const throttleTime = isScanning ? 5000 : 1000;
+    if (now - lastStatsUpdateRef.current < throttleTime) return;
+
+    const pubkey = viewingPubkey || userProfile?.pubkey;
+    
+    let targetTracks: Track[] = [];
+    if (isLibrary) {
+      let targetPubkeys: string[] = [];
+      if (viewingPubkey) {
+        targetPubkeys = [viewingPubkey];
+      } else {
+        if (libraryMode === 'personal') {
+          targetPubkeys = pubkey ? [pubkey] : [];
+        } else {
+          targetPubkeys = pubkey ? [pubkey, ...(communityPubkeys || [])] : [];
+        }
+      }
+      const targetSet = new Set(targetPubkeys);
+      targetTracks = targetPubkeys.length > 0
+        ? tracks.filter(t => !t.deleted && (targetSet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.some(pk => targetSet.has(pk)))))
+        : [];
+    } else {
+      targetTracks = tracks.filter(t => !t.deleted);
+    }
+
+    // Deduplicate tracks by content hash before calculating stats
+    const seenContent = new Set<string>();
+    const deduplicatedTracks = targetTracks.filter(t => {
+      const key = t.sha256 || t.id;
+      if (seenContent.has(key)) return false;
+      seenContent.add(key);
+      return true;
+    });
+
+    const numTracks = deduplicatedTracks.length;
+    const totalDuration = deduplicatedTracks.reduce((sum, t) => sum + (t.duration || 0), 0);
+    const uniqueArtists = new Set(deduplicatedTracks.map(t => t.artist).filter(Boolean)).size;
+    const totalSize = deduplicatedTracks.reduce((sum, t) => sum + (t.size || 0), 0);
+
+    // Format duration
+    let durationStr = '0m';
+    if (totalDuration > 0) {
+      const hrs = Math.floor(totalDuration / 3600);
+      const mins = Math.floor((totalDuration % 3600) / 60);
+      durationStr = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+    }
+
+    // Format size
+    let sizeStr = '0 MB';
+    if (totalSize > 0) {
+      const gb = totalSize / (1024 * 1024 * 1024);
+      if (gb >= 0.1) sizeStr = `${gb.toFixed(2)} GB`;
+      else sizeStr = `${(totalSize / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    setHeaderStats({
+      label: isLibrary ? 'Library Size' : 'Network Size',
+      numTracks,
+      durationStr,
+      uniqueArtists,
+      sizeStr
+    });
+    lastStatsUpdateRef.current = now;
+  }, [tracks, isScanning, activeTab, viewingPubkey, userProfile?.pubkey, libraryMode, communityPubkeys]);
+
+  const stats = headerStats;
+
+  // High-speed O(1) lookup sets for library and community presence badges
+  const presenceSets = useMemo(() => {
+    const library = new Set<string>();
+    const community = new Set<string>();
+    const activePubkey = userProfile?.pubkey;
+
+    tracks.forEach(t => {
+      if (t.deleted) return;
+      const key = t.sha256 || t.id;
+      if (activePubkey && (t.pubkey === activePubkey || (t.seenPubkeys && t.seenPubkeys.includes(activePubkey)))) {
+        library.add(key);
+      } else {
+        community.add(key);
+      }
+    });
+
+    return { library, community };
+  }, [tracks, userProfile?.pubkey]);
+
+  const libraryPresence = presenceSets.library;
+  const communityPresence = presenceSets.community;
+
   const [isUploading, setIsUploading] = useState(false);
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [uploadGlobalStatus, setUploadGlobalStatus] = useState<'idle' | 'uploading' | 'success' | 'err'>('idle');
@@ -179,11 +272,6 @@ export default function App() {
   const [albumMetadataModal, setAlbumMetadataModal] = useState<AlbumGroup | null>(null);
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
   const [activeLiveRoom, setActiveLiveRoom] = useState<LiveRoom | null>(null);
-
-  // Use pre-calculated stats from store, adding dynamic label based on current tab
-  const stats = useMemo(() => {
-    return activeTab === 'library' ? libraryStats : networkStats;
-  }, [networkStats, libraryStats, activeTab]);
 
   useEffect(() => {
     conversionWorkerRef.current = new Worker(new URL('./workers/upload.worker.ts', import.meta.url));
@@ -1469,23 +1557,21 @@ export default function App() {
   }, [setAuthorityMode, setIsLive, setRepeatMode, setShuffleMode, syncState]);
 
   // Startup Shield: Suppress heavy UI while initializing data
-  if (isAppInitializing || (isInitialSync && ingestedCount < 100)) {
+  if (isAppInitializing) {
     return (
       <div className="fixed inset-0 z-[1000] flex flex-col items-center justify-center bg-[#0F0F13] font-sans">
         <div className="relative mb-12">
           <div className="absolute inset-0 bg-orange-500/20 blur-3xl animate-pulse rounded-full" />
           <img src="/gruuv_logo.png" className="w-24 h-24 relative animate-float drop-shadow-[0_0_15px_rgba(249,115,22,0.4)]" alt="Logo" />
         </div>
-        
+
         <div className="flex flex-col items-center gap-4 animate-fade-in">
           <div className="flex items-center gap-2">
             <Loader className="w-4 h-4 text-orange-500 animate-spin" />
             <h1 className="text-xl font-black text-white uppercase tracking-tighter">Gruuv is waking up...</h1>
           </div>
           <p className="text-zinc-500 text-xs font-bold uppercase tracking-widest animate-pulse text-center max-w-xs px-4">
-            {ingestedCount > 0 
-              ? `Synchronizing ${ingestedCount.toLocaleString()} tracks from the network...` 
-              : 'Establishing connection to decentralized relays'}
+            Synchronizing your decentralized library
           </p>
         </div>
       </div>

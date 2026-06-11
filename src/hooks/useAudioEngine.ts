@@ -43,6 +43,10 @@ const getAllTrackSources = (track: Track): string[] => {
   return Array.from(sources);
 };
 
+const getPlayableUrl = (track: Track): string => {
+  return getAllTrackSources(track)[0];
+};
+
 export function useAudioEngine(userProfile: NostrProfile | null) {
   const [currentTrack, setCurrentTrack] = useState<Track | null>(() => {
     try {
