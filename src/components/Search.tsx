@@ -3,28 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect, memo, useRef } from 'react';
+import React, { useState, useMemo, useEffect, memo } from 'react';
 import { 
   Search as SearchIcon, 
-  Disc, 
-  Users, 
-  Radio, 
   Play, 
   Layers,
-  ArrowLeft,
-  Music,
-  Plus,
-  Sparkle,
-  Star,
-  Tag,
-  Loader,
-  Pause
+  ArrowLeft
 } from 'lucide-react';
-import { Track, Playlist, NostrProfile, AudioSettings } from '../types';
+import { Track, Playlist, AudioSettings } from '../types';
 import AlbumArt from './AlbumArt';
 import TrackList from './TrackList';
 import ArtistCollage from './ArtistCollage';
-import { normalizeFormat, sortTracks, groupTracksByVersion } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
 
 interface SearchProps {
@@ -32,7 +21,6 @@ interface SearchProps {
   tracks: Track[];
   albums: import('../utils/grouping').AlbumGroup[];
   playlists: Playlist[];
-  profiles: Record<string, NostrProfile>;
   onSelectPlaylist: (playlist: Playlist) => void;
   onOpenAlbum: (album: string, artist: string, year: string | null) => void;
   onOpenArtist?: (artist: string) => void;
@@ -56,7 +44,6 @@ interface SearchProps {
   onPinTrack?: (track: Track) => void;
   onPinAlbum?: (title: string, artist: string) => void;
   onPinArtist?: (artist: string) => void;
-  onPinPlaylist?: (dTag: string) => void;
   onViewMetadata?: (track: Track) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
   libraryPresence?: Set<string>;
@@ -78,7 +65,6 @@ const Search = memo(function Search({
   onZapClick,
   onSelectPlaylist,
   playlists,
-  profiles,
   onAddTrackToPlaylist,
   onCloneTrack,
   onCloneAlbum,
@@ -94,7 +80,6 @@ const Search = memo(function Search({
   onPinTrack,
   onPinAlbum,
   onPinArtist,
-  onPinPlaylist,
   onViewMetadata,
   musicalProfile,
   libraryPresence,
@@ -205,7 +190,7 @@ const Search = memo(function Search({
           <span className="text-[10px] font-black text-orange-500 uppercase tracking-[0.2em]">{subtitle}</span>
         </div>
         <div className="bg-[#12121A] rounded-2xl border border-white/5 shadow-2xl relative p-1">
-          <TrackList 
+            <TrackList 
             tracks={drillDownTracks} 
             currentTrack={currentTrack} 
             isPlaying={isPlaying} 
@@ -225,8 +210,6 @@ const Search = memo(function Search({
             onViewMetadata={onViewMetadata} 
             onPlayAlbum={onPlayAlbum} 
             userPubkey={userPubkey} 
-            showArtist={drillDownView.type === 'album'} 
-            showAlbum={drillDownView.type === 'artist'} 
             showAlbumHeaders={drillDownView.type === 'artist'} 
             heroAlbum={currentAlbumGroup || undefined}
             onPinAlbum={onPinAlbum}
@@ -303,7 +286,7 @@ const Search = memo(function Search({
             )}
             {activeTab === 'tracks' && (
               <div className="bg-[#12121A] rounded-2xl border border-white/5 shadow-2xl p-1 relative">
-                <TrackList tracks={searchFilteredTracks} currentTrack={currentTrack} isPlaying={isPlaying} onTrackSelect={onTrackSelect!} onPlayNext={onPlayNext!} onAddToQueue={onAddToQueue} onLike={onLike!} onZapClick={onZapClick!} playlists={playlists} onAddTrackToPlaylist={onAddTrackToPlaylist!} onCloneTrack={onCloneTrack} onBroadcastTrack={onBroadcastTrack} onCloneAlbum={onCloneAlbum} onCloneArtist={onCloneArtist} onEditTrack={onViewMetadata} onEditAlbum={onEditAlbum} onViewMetadata={onViewMetadata} onPlayAlbum={onPlayAlbum} userPubkey={userPubkey} showArtist={true} showAlbum={true} audioSettings={audioSettings} onPinTrack={onPinTrack} musicalProfile={musicalProfile} libraryPresence={libraryPresence} communityPresence={communityPresence} />
+                <TrackList tracks={searchFilteredTracks} currentTrack={currentTrack} isPlaying={isPlaying} onTrackSelect={onTrackSelect!} onPlayNext={onPlayNext!} onAddToQueue={onAddToQueue} onLike={onLike!} onZapClick={onZapClick!} playlists={playlists} onAddTrackToPlaylist={onAddTrackToPlaylist!} onCloneTrack={onCloneTrack} onBroadcastTrack={onBroadcastTrack} onCloneAlbum={onCloneAlbum} onCloneArtist={onCloneArtist} onEditTrack={onViewMetadata} onEditAlbum={onEditAlbum} onViewMetadata={onViewMetadata} onPlayAlbum={onPlayAlbum} userPubkey={userPubkey} audioSettings={audioSettings} onPinTrack={onPinTrack} musicalProfile={musicalProfile} libraryPresence={libraryPresence} communityPresence={communityPresence} />
               </div>
             )}
           </div>

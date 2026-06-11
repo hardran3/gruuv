@@ -17,7 +17,6 @@ interface NostrActionsProps {
   userProfile: NostrProfile | null;
   tracks: Track[];
   setTracks: Dispatch<SetStateAction<Track[]>>;
-  playlists: Playlist[];
   setPlaylists: Dispatch<SetStateAction<Playlist[]>>;
   setCommunityPubkeys: (pubkeys: string[]) => void;
   setShowLoginModal: (show: boolean) => void;
@@ -31,7 +30,6 @@ export function useNostrActions({
   userProfile,
   tracks,
   setTracks,
-  playlists,
   setPlaylists,
   setCommunityPubkeys,
   setShowLoginModal,
@@ -60,7 +58,7 @@ export function useNostrActions({
       setShowLoginModal(true);
       return;
     }
-    const likedCounts = await nostrClient.likeTrack(trackId, userProfile);
+    const likedCounts = await nostrClient.likeTrack(trackId);
     setTracks(prev => {
       const updated = prev.map(t => t.id === trackId ? { ...t, likesCount: likedCounts } : t);
       const track = updated.find(t => t.id === trackId);
@@ -228,7 +226,7 @@ export function useNostrActions({
     }
   }, [userProfile, setTracks, setShowLoginModal, setActiveTasks, completeTask, failTask]);
 
-  const handleCloneAlbum = useCallback(async (albumTracks: Track[], albumName: string, albumArtist: string) => {
+  const handleCloneAlbum = useCallback(async (albumTracks: Track[], albumName: string) => {
     if (!userProfile) {
       setShowLoginModal(true);
       return;
@@ -379,7 +377,7 @@ export function useNostrActions({
   const handleRemoveFromLibrary = useCallback(async (track: Track) => {
     if (!userProfile) return;
     try {
-      const deletedTrack = await nostrClient.softDeleteTrack(track, userProfile);
+      const deletedTrack = await nostrClient.softDeleteTrack(track);
       setTracks(prev => {
         return upsertTrack(deletedTrack, prev, userProfile.pubkey);
       });

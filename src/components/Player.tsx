@@ -16,13 +16,10 @@ import {
   Heart, 
   ListMusic, 
   ExternalLink,
-  ChevronUp,
   Maximize2,
-  Globe,
   PlusSquare,
   Zap,
   MoreVertical,
-  Activity,
   Loader,
   Tag,
   Radio
@@ -93,8 +90,6 @@ const Player = memo(function PlayerComponent({
   const menuRef = useRef<HTMLDivElement>(null);
   const [isLiked, setIsLiked] = useState(false);
   const [animateQueue, setAnimateQueue] = useState(false);
-  const [detectedBitrate, setDetectedBitrate] = useState<string | null>(null);
-  const [detectedFormat, setDetectedFormat] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
@@ -189,15 +184,11 @@ const Player = memo(function PlayerComponent({
 
   useEffect(() => {
     if (!currentTrack) {
-      setDetectedBitrate(null);
-      setDetectedFormat(null);
       return;
     }
 
     // Prioritize track's pre-defined metadata to completely avoid network requests
     if (currentTrack.bitrate && currentTrack.format) {
-      setDetectedBitrate(currentTrack.bitrate);
-      setDetectedFormat(currentTrack.format);
       metadataCacheRef.current[currentTrack.id] = { bitrate: currentTrack.bitrate, format: currentTrack.format };
       return;
     }
@@ -205,8 +196,6 @@ const Player = memo(function PlayerComponent({
     // Check cache first to skip redundant network fetches
     const cached = metadataCacheRef.current[currentTrack.id];
     if (cached) {
-      setDetectedBitrate(cached.bitrate);
-      setDetectedFormat(cached.format);
       return;
     }
 
@@ -247,14 +236,11 @@ const Player = memo(function PlayerComponent({
             format = 'M4A';
           }
 
-          if (format) setDetectedFormat(format);
-          
           if (!currentTrack.bitrate) {
             const audioDataSize = currentTrack.size - tagSize;
             if (audioDataSize > 0 && currentTrack.duration > 0) {
               const kbps = Math.round((audioDataSize * 8) / (currentTrack.duration * 1000));
               bitrate = `${kbps}kbps`;
-              setDetectedBitrate(bitrate);
             }
           }
 

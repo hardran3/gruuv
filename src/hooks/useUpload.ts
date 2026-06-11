@@ -6,15 +6,13 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { calculateSHA256 } from '../utils/audio/hash';
 import { parseAudioMetadata, getAudioDuration } from '../utils/audio/metadata';
-import { verifyBlossomUrl } from '../utils/audio/blossom';
 import { nostrClient, bytesToHex } from '../utils/nostr';
 import { generateSecretKey } from 'nostr-tools/pure';
 import { 
   saveUploadLog, 
   getUploadLogs, 
   updateUploadLog, 
-  cleanupUploadHistory, 
-  deleteUploadLog, 
+  cleanupUploadHistory,
   getAllTracks 
 } from '../utils/db';
 import { Track, NostrProfile, UploadQueueItem, CompanionFile } from '../types';
@@ -561,7 +559,6 @@ export function useUpload({
     // Run background deduplication checks as soon as files are added to the queue
     const dedupCheck = async () => {
       const allLocalTracks = await getAllTracks();
-      const candidates = [...nostrClient.getAllBlossomServers()].sort(() => Math.random() - 0.5);
       const newMatches = new Map<string, Track>();
 
       for (const item of allNewItems) {
@@ -902,7 +899,6 @@ export function useUpload({
             let fileCdnUrl = '';
             
             const tryUpload = async (server: string) => {
-              const cleanUrl = server.replace(/\/+$/, '');
               const report = await nostrClient.uploadToBlossom(item.file, sha256Hex, (p) => {
                 updateItemMetadata(i, { progress: p });
                 if (taskId && onTaskUpdate) {
@@ -1092,7 +1088,6 @@ export function useUpload({
               let compCdnUrl = '';
 
               const tryUploadComp = async (server: string) => {
-                const cleanUrl = server.replace(/\/+$/, '');
                 const report = await nostrClient.uploadToBlossom(companionFile, sha256HexComp, (p) => {
                   updateCompanionMetadata(i, { progress: p });
                   if (taskId && onTaskUpdate) {

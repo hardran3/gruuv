@@ -1,11 +1,11 @@
-import { Track, Playlist, NostrRelay, ConnectionSettings, NostrProfile, PublishReport, UploadReport, UserStatus, MusicalProfile, Comment, Zap } from '../../types';
+import { Track, Playlist, NostrRelay, ConnectionSettings, NostrProfile, UploadReport, UserStatus, MusicalProfile } from '../../types';
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure';
 import * as nip19 from 'nostr-tools/nip19';
 import { BlossomManager } from './blossom';
 import { ParserManager } from './parser';
 import { PublishManager } from './publish';
 import { ClientManager } from './client';
-import { bytesToHex, hexToBytes, DEFAULT_RELAYS, DEFAULT_BLOSSOM_SERVERS, _localTracks, _localPlaylists, _localComments, _localZaps } from './constants';
+import { bytesToHex, DEFAULT_RELAYS, DEFAULT_BLOSSOM_SERVERS, _localTracks, _localPlaylists, _localComments, _localZaps } from './constants';
 
 export * from './constants';
 
@@ -422,7 +422,7 @@ export class NostrBlossomManager {
   public toggleFollowUser(p: string) { return this.publish.toggleFollowUser(p); }
   public deleteEvent(e: string, r?: string) { return this.publish.deleteEvent(e, r); }
   public updateTrack(o: Track, t: any, a: any) { return this.publish.updateTrack(o, t, a); }
-  public softDeleteTrack(t: Track, a: any) { return this.publish.softDeleteTrack(t, a); }
+  public softDeleteTrack(t: Track) { return this.publish.softDeleteTrack(t); }
   public publishTrack(t: any, a: any, u?: UploadReport, k?: string, skipMirror?: boolean) { return this.publish.publishTrack(t, a, u, k, skipMirror); }
   public publishPlaylist(p: Playlist, t?: Track[]) { return this.publish.publishPlaylist(p, t); }
   public deletePlaylist(p: Playlist) { return this.publish.deletePlaylist(p); }
@@ -437,7 +437,7 @@ export class NostrBlossomManager {
   public addComment(t: string, c: string, p: NostrProfile) { return this.publish.addComment(t, c, p); }
   public zapArtist(t: string, a: number, c: string, p: NostrProfile) { return this.publish.zapArtist(t, a, c, p); }
   public getZaps(t: string) { return this.publish.getZaps(t); }
-  public likeTrack(t: string, p: NostrProfile) { return this.publish.likeTrack(t, p); }
+  public likeTrack(t: string) { return this.publish.likeTrack(t); }
   public broadcastExistingTrack(t: Track, p: NostrProfile) { return this.publish.broadcastExistingTrack(t, p); }
   public retryBroadcast(t: any, p: NostrProfile) { return this.publish.retryBroadcast(t, p); }
 }

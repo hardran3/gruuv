@@ -14,13 +14,9 @@ import {
   ArrowLeft,
   MoreVertical,
   Plus,
-  Tag,
-  Radio,
-  Loader,
-  Zap,
-  CheckCircle2
+  Tag
 } from 'lucide-react';
-import { Track, Playlist, NostrProfile, UserStatus, MusicalProfile, AlbumGroup } from '../types';
+import { Track, Playlist, NostrProfile, MusicalProfile, AlbumGroup } from '../types';
 import TrackList from './TrackList';
 import ArtistCollage from './ArtistCollage';
 import { sortTracks } from '../utils/grouping';
@@ -73,8 +69,6 @@ interface LibraryProps {
   userPubkey?: string;
   audioSettings?: any;
   libraryStats: { artists: number; albums: number; tracks: number };
-  statusHistory?: UserStatus[];
-  userStatuses?: Record<string, UserStatus>;
 }
 
 type LibraryTab = 'profile' | 'artists' | 'albums' | 'playlists' | 'tracks';
@@ -126,9 +120,7 @@ const LibraryView = memo(function LibraryView({
   onCloneArtist,
   userPubkey,
   audioSettings,
-  libraryStats,
-  statusHistory = [],
-  userStatuses = {}
+  libraryStats
 }: LibraryProps) {
   const [activeTab, setActiveTab] = useState<LibraryTab>('profile');
   const [previousTab, setPreviousTab] = useState<LibraryTab | null>(null);
@@ -136,9 +128,6 @@ const LibraryView = memo(function LibraryView({
   const [selectedArtist, setSelectedArtist] = useState<string | null>(initialArtist);
   const [selectedYear, setSelectedYear] = useState<string | null>(initialYear);
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Use a ref to track if this is the first render to prevent auto-scrolling on mount
-  const isFirstRenderRef = useRef(true);
 
   // Identity Hook
   const myPubkey = userProfile?.pubkey;
@@ -164,7 +153,6 @@ const LibraryView = memo(function LibraryView({
   }, [initialAlbum, initialArtist, initialYear]);
 
   const [sortBy, setSortBy] = useState<SortOption>('recent');
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
   
   const [activeArtistMenu, setActiveArtistMenu] = useState<string | null>(null);
   const [activePlaylistMenu, setActivePlaylistMenu] = useState<string | null>(null);
@@ -189,13 +177,13 @@ const LibraryView = memo(function LibraryView({
     if (observerRef.current) observerRef.current.disconnect();
     if (node) {
       observerRef.current = new IntersectionObserver((entries) => {
-        if (entries[0].isIntersecting && userProfile && !isLoadingMore && libraryTracks.length > 0) {
+        if (entries[0].isIntersecting && userProfile && libraryTracks.length > 0) {
           handleLoadMore();
         }
       }, { rootMargin: '400px' });
       observerRef.current.observe(node);
     }
-  }, [isLoadingMore, userProfile]);
+  }, [userProfile]);
 
   const searchFilteredTracks = useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
@@ -294,15 +282,6 @@ const LibraryView = memo(function LibraryView({
     return result;
   }, [searchFilteredTracks, searchFilteredAlbums, selectedArtist, selectedAlbum, selectedYear, sortBy, currentAlbumGroup, activeTab, activeUserPubkey, userPubkey, isActive]);
 
-  const albumVersions = useMemo(() => {
-    return currentAlbumGroup?.versions || [];
-  }, [currentAlbumGroup]);
-
-  const currentHeroAlbum = useMemo(() => {
-    if (!selectedAlbum) return null;
-    return filteredTracks[0];
-  }, [filteredTracks, selectedAlbum]);
-
   const artists = useMemo(() => {
     const pubkey = activeUserPubkey || userProfile?.pubkey;
     const targetAlbums = libraryMode === 'personal' 
@@ -362,6 +341,38 @@ const LibraryView = memo(function LibraryView({
       .slice(0, 15);
   }, [albums, activeUserPubkey, userProfile?.pubkey]);
 
+  const pinnedTracksList = useMemo(() => {
+    if (!musicalProfile?.pinnedTracks) return [];
+    return tracks.filter(t => {
+      const id = t.dTag ? `36787:${t.pubkey}:${t.dTag}` : t.id;
+      return musicalProfile.pinnedTracks.includes(id);
+    });
+  }, [tracks, musicalProfile?.pinnedTracks]);
+
+  const pinnedAlbumsList = useMemo(() => {
+    if (!musicalProfile?.pinnedAlbums) return [];
+    return albums.filter(a => 
+      musicalProfile.pinnedAlbums.some(pa => pa.title === a.name && pa.artist === a.artist)
+    );
+  }, [albums, musicalProfile?.pinnedAlbums]);
+
+  const pinnedArtistsList = useMemo(() => {
+    if (!musicalProfile?.pinnedArtists) return [];
+    return artists.filter(a => musicalProfile.pinnedArtists.includes(a.name));
+  }, [artists, musicalProfile?.pinnedArtists]);
+
+  const libraryPlaylists = useMemo(() => {
+    const pubkey = activeUserPubkey || userProfile?.pubkey;
+    if (!pubkey && libraryMode === 'personal') return [];
+
+    if (libraryMode === 'personal') {
+      return playlists.filter(p => !p.deleted && (p.creator === pubkey || p.creator === 'Local User'));
+    } else {
+      const communitySet = new Set([pubkey!, ...communityPubkeys]);
+      return playlists.filter(p => !p.deleted && (communitySet.has(p.creator) || p.creator === 'Local User'));
+    }
+  }, [playlists, activeUserPubkey, userProfile?.pubkey, libraryMode, communityPubkeys]);
+
   const handleRemoveFromLibrary = (track: Track) => {
     if (!onRemoveFromLibrary) return;
     if (confirm(`Remove "${track.title}" from your library? This will publish a deletion event to the network.`)) {
@@ -370,7 +381,7 @@ const LibraryView = memo(function LibraryView({
   };
 
   const handleLoadMore = () => {
-    if (!userProfile || libraryTracks.length === 0 || isLoadingMore) return;
+    if (!userProfile || libraryTracks.length === 0) return;
     // Load more logic is handled by parent/worker
   };
 
@@ -407,7 +418,7 @@ const LibraryView = memo(function LibraryView({
   return (
     <div className="space-y-6 text-left animate-fade-in min-h-screen pb-32">
       {/* Search & Tabs Header */}
-      <div className="flex flex-col gap-6 sticky top-0 z-40 bg-[#0F0F13]/95 backdrop-blur-xl pt-2 pb-4 px-1 border-b border-white/5">
+      <div className="flex flex-col gap-6 bg-[#0F0F13]/95 backdrop-blur-xl pt-2 pb-4 px-1 border-b border-white/5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="relative flex-1 max-w-xl group">
             <Tag className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 group-focus-within:text-orange-500 transition-colors" />
@@ -678,7 +689,7 @@ const LibraryView = memo(function LibraryView({
                   Pinned Playlists
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {playlists.filter(p => musicalProfile.pinnedPlaylists.includes(p.dTag || p.id)).map(playlist => (
+                  {libraryPlaylists.filter(p => musicalProfile.pinnedPlaylists.includes(p.dTag || p.id)).map(playlist => (
                     <div
                       key={playlist.id}
                       onClick={() => onSelectPlaylist(playlist)}
@@ -697,6 +708,106 @@ const LibraryView = memo(function LibraryView({
                       </div>
                     </div>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {/* Pinned Artists */}
+            {pinnedArtistsList.length > 0 && (
+              <div className="space-y-4 animate-fade-in">
+                <h3 className="text-sm font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 px-2">
+                  <Users className="w-4 h-4 text-orange-500" />
+                  Pinned Artists
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
+                  {pinnedArtistsList.map((artist) => (
+                    <div
+                      key={`pinned-artist-${artist.name}`}
+                      onClick={() => handleOpenArtist(artist.name)}
+                      className="group p-4 bg-[#16161E] rounded-3xl border border-white/5 hover:border-orange-500/30 transition-all text-left flex flex-col items-center text-center space-y-3 cursor-pointer select-none shadow-lg relative"
+                    >
+                      <ArtistCollage images={artist.images} artistName={artist.name} className="w-full aspect-square rounded-full border-2 border-white/5 shadow-inner group-hover:scale-[1.03] transition-transform overflow-hidden" />
+                      <div className="space-y-1 w-full">
+                        <h4 className="font-bold text-sm text-white group-hover:text-orange-400 transition-colors truncate w-full px-2">{artist.name}</h4>
+                        <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">{artist.count} Tracks</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Pinned Albums */}
+            {pinnedAlbumsList.length > 0 && (
+              <div className="space-y-4 animate-fade-in">
+                <h3 className="text-sm font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 px-2">
+                  <Disc className="w-4 h-4 text-orange-500" />
+                  Pinned Albums
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                  {pinnedAlbumsList.map((album, idx) => (
+                    <AlbumCard
+                      key={`pinned-album-${album.name}-${album.artist}-${idx}`}
+                      album={album}
+                      onPlay={onPlayAlbum || (() => {})}
+                      onQueue={onAddToQueue}
+                      onOpen={handleOpenAlbum}
+                      onClone={onCloneAlbum}
+                      onCloneArtist={onCloneArtist}
+                      onEdit={onEditAlbum}
+                      onBroadcast={onBroadcastAlbum}
+                      userPubkey={activeUserPubkey || userPubkey}
+                      isOtherUser={isOtherUser}
+                      onPinAlbum={onPinAlbum}
+                      isPinned={true}
+                      onViewMetadata={onViewMetadata}
+                      libraryPresence={libraryPresence}
+                      communityPresence={communityPresence}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Pinned Tracks */}
+            {pinnedTracksList.length > 0 && (
+              <div className="space-y-4 animate-fade-in">
+                <h3 className="text-sm font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 px-2">
+                  <Music className="w-4 h-4 text-orange-500" />
+                  Pinned Tracks
+                </h3>
+                <div className="bg-[#12121A] rounded-2xl border border-white/5 p-1 relative">
+                  <TrackList
+                    tracks={pinnedTracksList}
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    preserveOrder={true}
+                    onTrackSelect={onTrackSelect}
+                    onPlayNext={onPlayNext}
+                    onAddToQueue={onAddToQueue}
+                    onLike={onLike}
+                    onZapClick={onZapClick}
+                    onOpenAlbum={handleOpenAlbum}
+                    onOpenArtist={handleOpenArtist}
+                    playlists={playlists}
+                    onAddTrackToPlaylist={onAddTrackToPlaylist}
+                    onEditTrack={onEditTrack}
+                    onEditAlbum={onEditAlbum}
+                    onViewMetadata={onViewMetadata}
+                    onRemoveFromLibrary={handleRemoveFromLibrary}
+                    onBroadcastTrack={onBroadcastTrack}
+                    onCloneTrack={onCloneTrack}
+                    onCloneAlbum={onCloneAlbum}
+                    onCloneArtist={onCloneArtist}
+                    onBroadcastAlbum={onBroadcastAlbum}
+                    userPubkey={userPubkey}
+                    audioSettings={audioSettings}
+                    onPinTrack={onPinTrack}
+                    musicalProfile={localMusicalProfile}
+                    isOtherUser={isOtherUser}
+                    libraryPresence={libraryPresence}
+                    communityPresence={communityPresence}
+                  />
                 </div>
               </div>
             )}
@@ -812,13 +923,13 @@ const LibraryView = memo(function LibraryView({
 
         {activeTab === 'playlists' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-fade-in">
-            {playlists.length === 0 ? (
+            {libraryPlaylists.length === 0 ? (
               <div className="col-span-full py-20 text-center opacity-30 flex flex-col items-center gap-4">
                 <Layers className="w-12 h-12" />
                 <p className="text-zinc-500 font-bold uppercase tracking-widest">No playlists found</p>
               </div>
             ) : (
-              playlists.filter(p => !p.deleted).map(playlist => (
+              libraryPlaylists.map(playlist => (
                 <div
                   key={playlist.id}
                   onClick={() => onSelectPlaylist(playlist)}

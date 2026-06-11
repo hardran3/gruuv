@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { 
-  X, Music, Users, ShieldCheck, Play, 
+  Music, Users, ShieldCheck, Play, 
   ChevronRight, ChevronLeft, Zap, Sparkles,
   CloudUpload, UserPlus, Fingerprint
 } from 'lucide-react';

@@ -6,11 +6,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   X, Key, UserPlus, ShieldCheck, Loader, Copy, Eye, EyeOff, 
-  RefreshCcw, Camera, Sparkle, LogOut, CheckCircle, AlertTriangle 
+  RefreshCcw, Camera, Sparkle, LogOut, CheckCircle
 } from 'lucide-react';
 import { NostrProfile, ConnectionSettings } from '../types';
 import * as nip19 from 'nostr-tools/nip19';
-import { generateSecretKey, getPublicKey } from 'nostr-tools/pure';
+import { getPublicKey } from 'nostr-tools/pure';
 import { bytesToHex, hexToBytes, nostrClient } from '../utils/nostr';
 
 interface IdentityModalProps {

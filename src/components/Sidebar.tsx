@@ -14,11 +14,6 @@ import {
   Layers, 
   Plus, 
   Globe,
-  Sparkle,
-  Radio,
-  Loader,
-  CheckCircle2,
-  AlertCircle,
   Activity
 } from 'lucide-react';
 import { Playlist, NostrRelay, ActivityTask, UserStatus, NostrProfile } from '../types';

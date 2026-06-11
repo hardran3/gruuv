@@ -11,12 +11,11 @@ import { nostrClient } from '../utils/nostr';
 interface EditPlaylistModalProps {
   playlist: Playlist;
   allTracks: Track[];
-  userProfile: { pubkey: string; name: string; privkey?: string };
   onSave: (updatedPlaylist: Playlist) => void;
   onClose: () => void;
 }
 
-export default function EditPlaylistModal({ playlist, allTracks, userProfile, onSave, onClose }: EditPlaylistModalProps) {
+export default function EditPlaylistModal({ playlist, allTracks, onSave, onClose }: EditPlaylistModalProps) {
   const [title, setTitle] = useState(playlist.title);
   const [description, setDescription] = useState(playlist.description || '');
   const [imageUrl, setImageUrl] = useState(playlist.image || '');

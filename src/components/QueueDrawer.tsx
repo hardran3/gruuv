@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Play, Pause, Trash2, X, EyeOff, GripVertical, Award, Save, MoreVertical, Tag, Radio } from 'lucide-react';
+import { Trash2, X, EyeOff, GripVertical, Award, Save, MoreVertical, Tag, Radio } from 'lucide-react';
 import { Track } from '../types';
 import AlbumArt from './AlbumArt';
 import { Reorder, useDragControls } from 'motion/react';
@@ -19,7 +19,6 @@ interface QueueDrawerProps {
   onSaveQueueAsPlaylist: () => void;
   onClose: () => void;
   onViewMetadata?: (track: Track) => void;
-  isPlaying: boolean;
   isLive?: boolean;
   onToggleLive?: () => void;
   canGoLive?: boolean;
@@ -167,7 +166,6 @@ export default function QueueDrawer({
   onSaveQueueAsPlaylist, 
   onClose,
   onViewMetadata,
-  isPlaying,
   isLive,
   onToggleLive,
   canGoLive

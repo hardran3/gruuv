@@ -19,69 +19,37 @@ import {
 } from 'lucide-react';
 import { Track, NostrProfile, UserStatus } from '../types';
 import AlbumArt from './AlbumArt';
-import { groupTracksIntoAlbums, AlbumGroup, normalizeFormat } from '../utils/grouping';
-import AlbumCard from './AlbumCard';
 
 interface SocialFeedProps {
-  isActive: boolean;
   tracks: Track[];
   userStatuses: Record<string, UserStatus>;
   statusHistory: UserStatus[];
   onTrackSelect: (track: Track) => void;
   profiles: Record<string, NostrProfile>;
   onViewUserLibrary: (pubkey: string) => void;
-  onOpenAlbum?: (name: string, artist: string, year?: string | null) => void;
-  onOpenArtist?: (artistName: string) => void;
-  onPlayAlbum?: (tracks: Track[]) => void;
-  onAddToQueue: (tracks: Track | Track[]) => void;
-  onCloneAlbum?: (tracks: Track[], albumName: string, albumArtist: string) => void;
-  onCloneArtist?: (tracks: Track[], artistName: string) => void;
-  onEditAlbum?: (name: string, artist: string, exactTracks?: Track[]) => void;
-  onBroadcastAlbum?: (name: string, artist: string) => Promise<void>;
-
-  onConvertFlacAlbum?: (album: AlbumGroup) => void;
-  onPinAlbum?: (title: string, artist: string) => void;
-  onPinPlaylist?: (dTag: string) => void;
-  onViewMetadata?: (track: Track) => void;
-  musicalProfile?: any;
   activeUsersPubkeys?: string[];
   followersCount?: Record<string, number>;
   onToggleFollow?: (pubkey: string) => void;
   communityPubkeys?: string[];
   userPubkey?: string;
   libraryPresence?: Set<string>;
-  communityPresence?: Set<string>;
   activeStations?: import('../types').LiveRoom[];
   onJoinRoom?: (room: import('../types').LiveRoom) => void;
 }
 
 const SocialFeed = memo(function SocialFeed({
-  isActive,
   tracks,
   userStatuses,
   statusHistory,
   profiles,
   onViewUserLibrary,
   onTrackSelect,
-  onOpenAlbum,
-  onOpenArtist,
-  onPlayAlbum,
-  onAddToQueue,
-  onCloneAlbum,
-  onCloneArtist,
-  onEditAlbum,
-  onBroadcastAlbum,
-  onConvertFlacAlbum,
-  onPinAlbum,
-  onViewMetadata,
-  musicalProfile,
   activeUsersPubkeys = [],
   followersCount = {},
   onToggleFollow,
   communityPubkeys = [],
   userPubkey,
   libraryPresence,
-  communityPresence,
   activeStations = [],
   onJoinRoom
 }: SocialFeedProps) {

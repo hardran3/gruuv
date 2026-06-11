@@ -549,7 +549,7 @@ export class ClientManager {
     console.log('Performing manual light scan (exhaustive backward refresh)...');
     this.core.scanAborted = false;
 
-    const scanRelay = (ws: WebSocket, url: string): Promise<void> => {
+    const scanRelay = (ws: WebSocket): Promise<void> => {
       return new Promise((resolve) => {
         let currentUntil = Math.floor(Date.now() / 1000);
         let relayEvents = 0;
@@ -622,7 +622,7 @@ export class ClientManager {
 
     const promises = this.core.wsClients
       .filter((ws: WebSocket | null) => ws && ws.readyState === WebSocket.OPEN)
-      .map((ws: WebSocket | null, idx: number) => scanRelay(ws!, this.core.getSettings().relays[idx]?.url || 'unknown'));
+      .map((ws: WebSocket | null) => scanRelay(ws!));
 
     if (promises.length > 0) {
       await Promise.all(promises);
@@ -753,17 +753,17 @@ export class ClientManager {
     try {
       if (!hasRunBefore) {
         console.log(`[Sync] Starting automated historical light scan on relay: ${url}`);
-        await this.scanSingleRelay(ws, url);
+        await this.scanSingleRelay(ws);
         // Mark that at least one scan has run successfully
         localStorage.setItem('gruuv_has_run_before', 'true');
       } else {
         const lastTs = parseInt(localStorage.getItem('gruuv_last_sync_timestamp') || '0');
         if (lastTs > 0) {
           console.log(`[Sync] Starting automated delta sync on relay: ${url} since ${lastTs}`);
-          await this.syncSingleRelay(ws, url, lastTs);
+          await this.syncSingleRelay(ws, lastTs);
         } else {
           // Fallback to light scan if timestamp is missing
-          await this.scanSingleRelay(ws, url);
+          await this.scanSingleRelay(ws);
         }
       }
     } catch (e) {
@@ -783,7 +783,7 @@ export class ClientManager {
     }
   }
 
-  private scanSingleRelay(ws: WebSocket, url: string): Promise<void> {
+  private scanSingleRelay(ws: WebSocket): Promise<void> {
     return new Promise((resolve) => {
       let currentUntil = Math.floor(Date.now() / 1000);
       let relayEvents = 0;
@@ -850,7 +850,7 @@ export class ClientManager {
     });
   }
 
-  private syncSingleRelay(ws: WebSocket, url: string, since: number): Promise<void> {
+  private syncSingleRelay(ws: WebSocket, since: number): Promise<void> {
     return new Promise((resolve) => {
       const subId = `delta_${Math.random().toString(36).substr(2, 4)}`;
       

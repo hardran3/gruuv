@@ -41,7 +41,6 @@ interface UploadTrackProps {
   userProfile: NostrProfile | null;
   onUploadSuccess: (track: Track) => void;
   onDone?: () => void;
-  onShowLogin?: () => void;
   onUploadStatusChange?: (isUploading: boolean) => void;
   onTaskStart?: (label: string) => string;
   onTaskUpdate?: (taskId: string, progress: number, message?: string) => void;
@@ -62,7 +61,6 @@ const UploadTrack = memo(function UploadTrack({
   userProfile,
   onUploadSuccess,
   onDone,
-  onShowLogin,
   onUploadStatusChange,
   onTaskStart,
   onTaskUpdate,

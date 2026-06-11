@@ -13,8 +13,7 @@ import {
   saveTracksBatch, 
   savePlaylistsBatch, 
   saveProfilesBatch, 
-  CACHE_VERSION, 
-  clearMetadataCache 
+  CACHE_VERSION 
 } from '../utils/db';
 import {
   groupTracksIntoAlbums,
@@ -166,12 +165,6 @@ export function useNostrStore(
     setTracksState([...currentTracks]); // Force refresh to trigger stats re-calc in App.tsx
     setAlbums(updatedAlbums);
   }, [userProfile?.pubkey, connectionSettings.audioSettings]);
-
-  const mergeWorkerRef = useRef<Worker | null>(null);
-  const isWorkerBusyRef = useRef<boolean>(false);
-  const pendingWorkerBatchRef = useRef<Track[]>([]);
-
-  const lastFullFlushRef = useRef<number>(0);
 
   const flushBatchUpdates = useCallback(() => {
     const isHidden = document.visibilityState === 'hidden';

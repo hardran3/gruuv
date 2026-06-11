@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { RefObject } from 'react';
 import { MoreVertical, Star, Trash2, Music, Play } from 'lucide-react';
 import * as nip19 from 'nostr-tools/nip19';
 import AlbumArt from './AlbumArt';
@@ -23,7 +22,6 @@ interface LibraryPlaylistsTabProps {
   onDeletePlaylist?: (playlistId: string) => void;
   activePlaylistMenu: string | null;
   setActivePlaylistMenu: (playlistId: string | null) => void;
-  playlistMenuRef: RefObject<HTMLDivElement | null>;
 }
 
 export default function LibraryPlaylistsTab({
@@ -39,8 +37,7 @@ export default function LibraryPlaylistsTab({
   onPinPlaylist,
   onDeletePlaylist,
   activePlaylistMenu,
-  setActivePlaylistMenu,
-  playlistMenuRef
+  setActivePlaylistMenu
 }: LibraryPlaylistsTabProps) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 animate-fade-in">

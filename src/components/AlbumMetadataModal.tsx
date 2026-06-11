@@ -5,14 +5,14 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
-  X, Tag, Calendar, Music, Disc, User, 
-  Image as ImageIcon, Wand2, Loader, CheckCircle, 
-  ChevronDown, ChevronUp, History, Sparkles, Plus,
-  Layers, Users
+  X, Tag, Calendar, Disc, User, 
+  Image as ImageIcon, Loader, CheckCircle, 
+  ChevronDown, ChevronUp, Sparkles, Plus,
+  Users
 } from 'lucide-react';
 import { Track, NostrProfile } from '../types';
 import { nostrClient } from '../utils/nostr';
-import { AlbumGroup, findAlbumMetadataVariants, normalizeFormat } from '../utils/grouping';
+import { AlbumGroup, findAlbumMetadataVariants } from '../utils/grouping';
 import AlbumArt from './AlbumArt';
 
 interface AlbumMetadataModalProps {
@@ -50,8 +50,6 @@ export default function AlbumMetadataModal({
   // UI state
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [status, setStatus] = useState<'idle' | 'saving' | 'success' | 'err'>('idle');
-  const [isFetchingMetadata, setIsFetchingMetadata] = useState(false);
-  const [errMsg, setErrMsg] = useState('');
   const [activeVariantId, setActiveVariantId] = useState<string>(album.id);
 
   // Discovery: Find all community versions of this album
@@ -98,7 +96,6 @@ export default function AlbumMetadataModal({
       setStatus('success');
       setTimeout(() => onSave(updatedTracks), 1500);
     } catch (err: any) {
-      setErrMsg(err?.message || 'Save failed');
       setStatus('err');
     }
   };

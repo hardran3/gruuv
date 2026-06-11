@@ -8,11 +8,8 @@ import {
   Play, 
   Plus, 
   MoreVertical, 
-  Disc, 
-  Pencil, 
   Radio, 
   Loader,
-  Users,
   Star,
   CheckCircle2,
   Tag
@@ -33,10 +30,8 @@ interface AlbumCardProps {
   onBroadcast?: (name: string, artist: string) => Promise<void>;
   onConvertFlac?: (album: AlbumGroup) => void;
   userPubkey?: string;
-  isOtherUser?: boolean;
   onPinAlbum?: (title: string, artist: string) => void;
   isPinned?: boolean;
-  onViewMetadata?: (track: Track) => void;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
 }
@@ -53,10 +48,8 @@ const AlbumCard = memo(function AlbumCard({
   onBroadcast,
   onConvertFlac,
   userPubkey,
-  isOtherUser,
   onPinAlbum,
   isPinned,
-  onViewMetadata,
   libraryPresence,
   communityPresence
 }: AlbumCardProps) {

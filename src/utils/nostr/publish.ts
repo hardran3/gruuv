@@ -236,8 +236,7 @@ export class PublishManager {
   }
 
   public async softDeleteTrack(
-    track: Track,
-    authorProfile: { pubkey: string; name: string }
+    track: Track
   ): Promise<Track> {
     const timestamp = Math.floor(Date.now() / 1000);
     const dTag = track.dTag || `track-${Math.random().toString(36).substr(2, 9)}`;
@@ -1094,7 +1093,7 @@ export class PublishManager {
     return _localZaps[trackId] || [];
   }
 
-  public async likeTrack(trackId: string, profile: NostrProfile): Promise<number> {
+  public async likeTrack(trackId: string): Promise<number> {
     const track = _localTracks.find(t => t.id === trackId);
     if (track) {
       track.likesCount += 1;
@@ -1123,8 +1122,6 @@ export class PublishManager {
   }
 
   public async broadcastExistingTrack(track: Track, profile: NostrProfile): Promise<PublishReport | null> {
-    const timestamp = Math.floor(Date.now() / 1000);
-    
     const rawEvent: any = {
       kind: track.eventKind || 36787,
       created_at: track.createdAt,

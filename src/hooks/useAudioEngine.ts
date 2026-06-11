@@ -7,7 +7,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Track, NostrProfile } from '../types';
 import { nostrClient, bytesToHex } from '../utils/nostr';
 import { generateSecretKey, getPublicKey, finalizeEvent } from 'nostr-tools/pure';
-import { getAllTracks, getTracksBySHA256 } from '../utils/db';
+import { getTracksBySHA256 } from '../utils/db';
 
 export type AuthorityMode = 'local' | 'guest';
 
@@ -536,7 +536,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
       loadTrackSource(currentTrack);
     }
 
-    const handleAudioError = (e: any) => {
+    const handleAudioError = () => {
       const audio = audioRef.current;
       const track = currentTrackRef.current;
       if (!audio || !track) return;

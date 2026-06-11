@@ -5,9 +5,9 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
-  X, Tag, Link2, Calendar, Music, Disc, Hash, User, 
+  X, Tag, Calendar, Music, Disc, Hash, User, 
   Image as ImageIcon, Wand2, Loader, CheckCircle, 
-  ChevronDown, ChevronUp, History, Sparkles, Plus, Share2
+  ChevronDown, ChevronUp, History, Sparkles
 } from 'lucide-react';
 import { Track, NostrProfile } from '../types';
 import { nostrClient } from '../utils/nostr';
@@ -48,7 +48,6 @@ export default function TrackMetadataModal({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [status, setStatus] = useState<'idle' | 'saving' | 'success' | 'err'>('idle');
   const [isFetchingMetadata, setIsFetchingMetadata] = useState(false);
-  const [errMsg, setErrMsg] = useState('');
   const [activeVariantId, setActiveVariantId] = useState<string>(track.id);
 
   // Discovery: Find all community versions of this file
@@ -114,7 +113,6 @@ export default function TrackMetadataModal({
       setStatus('success');
       setTimeout(() => onSave(newTrack), 1000);
     } catch (err: any) {
-      setErrMsg(err?.message || 'Save failed');
       setStatus('err');
     }
   };

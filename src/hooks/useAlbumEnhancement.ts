@@ -6,7 +6,7 @@
 import { useEffect, useRef, useCallback, Dispatch, SetStateAction } from 'react';
 import { Track, AlbumGroup, NostrProfile, ConnectionSettings, UploadReport } from '../types';
 import { nostrClient } from '../utils/nostr';
-import { getAllTracks, getTrackBySHA256AndPubkey } from '../utils/db';
+import { getTrackBySHA256AndPubkey } from '../utils/db';
 import { normalizeFormat } from '../utils/grouping';
 
 interface AlbumEnhancementProps {

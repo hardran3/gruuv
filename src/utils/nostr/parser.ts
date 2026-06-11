@@ -11,7 +11,7 @@ export class ParserManager {
       const message = JSON.parse(rawMessage);
       if (!Array.isArray(message)) return;
 
-      const [type, filterOrId, event] = message;
+      const [type, , event] = message;
 
       if (type === 'EVENT' && event && typeof event === 'object') {
         const { kind, tags, id, pubkey, created_at, content } = event;

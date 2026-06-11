@@ -3,10 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Play, Pause, Zap, Heart, Plus, Clock, MoreVertical, Trash2, Radio, Loader, Share2, Disc, User, Users, Music, Layers, Star, CheckCircle2, Tag } from 'lucide-react';
-import { Track, Playlist, AudioSettings, NostrProfile } from '../types';
-import React, { useState, memo, useRef, useEffect } from 'react';
-import * as nip19 from 'nostr-tools/nip19';
+import { Play, Pause, Heart, Plus, Clock, MoreVertical, Trash2, Radio, Loader, Share2, Disc, User, Users, Music, Layers, Star, CheckCircle2, Tag } from 'lucide-react';
+import { Track, Playlist, AudioSettings } from '../types';
+import React, { useState, memo, useRef } from 'react';
 import ShareModal from './ShareModal';
 import AlbumArt from './AlbumArt';
 import { groupTracksIntoAlbums, groupTracksByVersion, normalizeFormat, sortTracks } from '../utils/grouping';
@@ -37,13 +36,10 @@ interface TrackListProps {
   onCloneArtist?: (tracks: Track[], artistName: string) => void;
   showAlbumHeaders?: boolean;
   onNearEnd?: () => void;
-  isLoadingMore?: boolean;
   audioSettings?: AudioSettings;
   onPinTrack?: (track: Track) => void;
   onPinAlbum?: (title: string, artist: string) => void;
-  onPinArtist?: (artist: string) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
-  isOtherUser?: boolean;
   preserveOrder?: boolean;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
@@ -59,7 +55,6 @@ const TrackList = memo(function TrackList({
   onPlayNext,
   onAddToQueue,
   onLike,
-  onZapClick,
   onDeleteTrack,
   onEditTrack,
   onRemoveFromLibrary,
@@ -77,13 +72,10 @@ const TrackList = memo(function TrackList({
   onCloneArtist,
   showAlbumHeaders = false,
   onNearEnd,
-  isLoadingMore = false,
   audioSettings,
   onPinTrack,
   onPinAlbum,
-  onPinArtist,
   musicalProfile,
-  isOtherUser = false,
   preserveOrder = false,
   libraryPresence,
   communityPresence,
@@ -103,7 +95,6 @@ const TrackList = memo(function TrackList({
   const [isBroadcastingAlbum, setIsBroadcastingAlbum] = useState<string | null>(null);
   const [sharingTrack, setSharingTrack] = useState<Track | null>(null);
   
-  const menuRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const versionMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [displayLimit, setDisplayLimit] = useState(200);
@@ -218,36 +209,11 @@ const TrackList = memo(function TrackList({
 
   const userPlaylists = playlists.filter(p => p.creator === userPubkey || p.creator === 'Local User');
 
-  const toggleMenu = (e: React.MouseEvent, trackId: string) => {
-    e.stopPropagation();
-    setActiveMenuId(activeMenuId === trackId ? null : trackId);
-  };
-
   const handleBroadcast = async (track: Track) => {
     if (!onBroadcastTrack) return;
     setIsBroadcasting(track.id);
     try { await onBroadcastTrack(track); }
     finally { setIsBroadcasting(null); setActiveMenuId(null); }
-  };
-
-  const copyNaddr = (e: React.MouseEvent, track: Track) => {
-    e.stopPropagation();
-    try {
-      const kind = track.eventKind || 36787;
-      const relays = ['wss://nos.lol', 'wss://relay.damus.io', 'wss://relay.nostr.band'];
-      const naddrStr = nip19.naddrEncode({
-        kind,
-        pubkey: track.pubkey,
-        identifier: track.dTag || track.id,
-        relays
-      });
-      navigator.clipboard.writeText(naddrStr);
-      alert('Naddr copied to clipboard!');
-    } catch (err) {
-      navigator.clipboard.writeText(track.id);
-      alert('Event ID copied!');
-    }
-    setActiveMenuId(null);
   };
 
   const formatDuration = (secs: number) => {
@@ -587,7 +553,6 @@ const TrackList = memo(function TrackList({
                   const isCurrent = currentTrack?.id === track.id;
                   const currentDisc = track.discNumber || '1';
                   const showDiscSeparator = hasMultipleDiscs && currentDisc !== (group.tracks[idx - 1]?.discNumber || '1');
-                  const globalIdx = flatTrackIds.indexOf(track.id);
                   const totalTracks = flatTrackIds.length;
                   
                   return (

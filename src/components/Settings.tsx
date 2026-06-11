@@ -5,10 +5,10 @@
 
 import React, { useState, memo, useRef, useMemo } from 'react';
 import { 
-  Sliders, Server, Cpu, Plus, Trash2, RefreshCcw, 
-  Globe, HardDrive, ShieldCheck, Sparkle,
-  Activity, HeartPulse, Search, AlertCircle, 
-  CheckCircle2, X, ChevronDown, ChevronRight
+  Sliders, Server, Cpu, Trash2, RefreshCcw, 
+  Globe, HardDrive, 
+  Activity, HeartPulse, Search, 
+  CheckCircle2, ChevronDown, ChevronRight
 } from 'lucide-react';
 import { ConnectionSettings, NostrRelay, Track, NostrProfile } from '../types';
 import { nostrClient, DEFAULT_BLOSSOM_SERVERS } from '../utils/nostr';

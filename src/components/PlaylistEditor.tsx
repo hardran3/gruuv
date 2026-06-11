@@ -17,7 +17,6 @@ import {
   ChevronUp, 
   ChevronDown, 
   Pencil,
-  Clock,
   Disc,
   Globe,
   Users

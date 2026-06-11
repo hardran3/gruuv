@@ -5,7 +5,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Sparkle, Compass, Radio, Library, UploadCloud, Sliders, Search as SearchIcon, Key, RefreshCw, Loader } from 'lucide-react';
-import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, UploadQueueItem, MusicalProfile, AlbumGroup, LiveRoom, LiveChatMessage } from './types';
+import { Track, Playlist, NostrProfile, UploadQueueItem, AlbumGroup, LiveRoom, LiveChatMessage } from './types';
 import Sidebar from './components/Sidebar';
 import Player from './components/Player';
 import Explore from './components/Explore';
@@ -25,11 +25,10 @@ import OnboardingModal from './components/OnboardingModal';
 import WelcomeModal from './components/WelcomeModal';
 import NotificationToast from './components/NotificationToast';
 import { nostrClient } from './utils/nostr';
-import { saveTrack, savePlaylist, getAllTracks, getTrackBySHA256AndPubkey } from './utils/db';
+import { saveTrack, savePlaylist, getTrackBySHA256AndPubkey } from './utils/db';
 import { 
   mergeTrackBatches,
-  normalizeFormat,
-  groupTracksByVersion
+  normalizeFormat
 } from './utils/grouping';
 import { useAudioEngine } from './hooks/useAudioEngine';
 import { useNostrStore } from './hooks/useNostrStore';
@@ -51,7 +50,6 @@ export default function App() {
     showOnboarding,
     showWelcomeModal,
     setUserProfile,
-    setConnectionSettings,
     setShowLoginModal,
     setShowOnboarding,
     setShowWelcomeModal,
@@ -64,7 +62,6 @@ export default function App() {
     isPlaying,
     volume,
     isMuted,
-    audioDuration,
     repeatMode,
     shuffleMode,
     queue,
@@ -75,9 +72,6 @@ export default function App() {
     audioRef,
 
     setCurrentTrack,
-    setIsPlaying,
-    setVolume,
-    setIsMuted,
     setRepeatMode,
     setShuffleMode,
     setQueue,
@@ -102,7 +96,6 @@ export default function App() {
     handleToggleShuffle,
     handleToggleQueue,
     handleVolumeChange,
-    syncPosition,
     syncState
   } = useAudioEngine(userProfile);
 
@@ -162,7 +155,7 @@ export default function App() {
   } = useNavigation(playlists);
 
   // Real-time stats that match the list perfectly
-  const [headerStats, setHeaderStats] = useState({ label: '', numTracks: 0, durationStr: '0m', uniqueArtists: 0, sizeStr: '0 MB' });
+  const [headerStats, setHeaderStats] = useState({ label: '', numTracks: 0, durationStr: '0m', uniqueArtists: 0, numAlbums: 0, sizeStr: '0 MB' });
   const lastStatsUpdateRef = useRef<number>(0);
 
   // Sync header stats with tracks, throttled for performance
@@ -210,6 +203,7 @@ export default function App() {
     const numTracks = deduplicatedTracks.length;
     const totalDuration = deduplicatedTracks.reduce((sum, t) => sum + (t.duration || 0), 0);
     const uniqueArtists = new Set(deduplicatedTracks.map(t => t.artist).filter(Boolean)).size;
+    const uniqueAlbums = new Set(deduplicatedTracks.map(t => `${t.album}-${t.artist}`).filter(t => !t.startsWith('Single-') && !t.startsWith('undefined-'))).size;
     const totalSize = deduplicatedTracks.reduce((sum, t) => sum + (t.size || 0), 0);
 
     // Format duration
@@ -233,6 +227,7 @@ export default function App() {
       numTracks,
       durationStr,
       uniqueArtists,
+      numAlbums: uniqueAlbums,
       sizeStr
     });
     lastStatsUpdateRef.current = now;
@@ -262,7 +257,7 @@ export default function App() {
   const libraryPresence = presenceSets.library;
   const communityPresence = presenceSets.community;
 
-  const [isUploading, setIsUploading] = useState(false);
+  const [, setIsUploading] = useState(false);
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [uploadGlobalStatus, setUploadGlobalStatus] = useState<'idle' | 'uploading' | 'success' | 'err'>('idle');
   const [uploadSelectedIndex, setUploadSelectedIndex] = useState<number>(-1);
@@ -284,14 +279,6 @@ export default function App() {
   const filteredPlaylists = useMemo(() => {
     return playlists.filter(p => !p.deleted);
   }, [playlists]);
-
-  useEffect(() => {
-    const handlePopState = () => {
-      const params = new URLSearchParams(window.location.search);
-      // navigation hook already handles popstate
-    };
-    // removal of redundant popstate handling
-  }, []);
 
   // Sync active user profile with the Nostr Client connection settings
   useEffect(() => {
@@ -326,11 +313,6 @@ export default function App() {
       alert(`Queue saved as playlist "${title}"!`);
     });
   };
-
-  const handleLoginSuccess = useCallback((profile: NostrProfile) => {
-    setUserProfile(profile);
-    setShowLoginModal(false);
-  }, []);
 
   const handleConvertFlacAlbum = useCallback(async (album: import('./utils/grouping').AlbumGroup) => {
     if (!userProfile) {
@@ -634,7 +616,6 @@ export default function App() {
   }, [allAlbums]);
 
   const handleShowLogin = useCallback(() => setShowLoginModal(true), []);
-  const handleShowOnboarding = useCallback(() => setShowOnboarding(true), []);
   const handleOpenAlbumLocal = useCallback((album: string, artist: string, year: string | null) => {
     setNavAlbum(album);
     setNavArtist(artist);
@@ -816,53 +797,12 @@ export default function App() {
       setShowLoginModal(true);
       return;
     }
-    const likedCounts = await nostrClient.likeTrack(trackId, userProfile);
+    const likedCounts = await nostrClient.likeTrack(trackId);
     setTracks(prev => {
       const updated = prev.map(t => t.id === trackId ? { ...t, likesCount: likedCounts } : t);
       const track = updated.find(t => t.id === trackId);
       if (track) saveTrack(track, userProfile.pubkey).catch(err => console.error('Failed to cache liked track:', err));
       return updated;
-    });
-  }, [userProfile]);
-
-  const handleZapArtist = useCallback(async (trackId: string, amount: number, comment: string) => {
-    if (!userProfile) {
-      setShowLoginModal(true);
-      return;
-    }
-    await nostrClient.zapArtist(trackId, amount, comment, userProfile);
-    // Refresh track stats
-    setTracks(prev => {
-      const updated = prev.map(t => {
-        if (t.id === trackId) {
-          return { ...t, zapsCount: t.zapsCount + amount };
-        }
-        return t;
-      });
-      const track = updated.find(t => t.id === trackId);
-      if (track) saveTrack(track, userProfile.pubkey).catch(err => console.error('Failed to cache zapped track:', err));
-      return updated;
-    });
-    alert(`Success! Broadcasted Zap Event of ${amount} Sats to creator.`);
-  }, [userProfile]);
-
-  const handlePostReview = useCallback((trackId: string, content: string) => {
-    if (!userProfile) {
-      setShowLoginModal(true);
-      return;
-    }
-    nostrClient.addComment(trackId, content, userProfile).then(() => {
-      setTracks(prev => {
-        const updated = prev.map(t => {
-          if (t.id === trackId) {
-            return { ...t, commentsCount: t.commentsCount + 1 };
-          }
-          return t;
-        });
-        const track = updated.find(t => t.id === trackId);
-        if (track) saveTrack(track, userProfile.pubkey).catch(err => console.error('Failed to cache commented track:', err));
-        return updated;
-      });
     });
   }, [userProfile]);
 
@@ -984,7 +924,7 @@ export default function App() {
     }
   }, [userProfile, completeTask, failTask]);
 
-  const handleCloneAlbum = useCallback(async (albumTracks: Track[], albumName: string, albumArtist: string) => {
+  const handleCloneAlbum = useCallback(async (albumTracks: Track[], albumName: string) => {
     if (!userProfile) {
       setShowLoginModal(true);
       return;
@@ -1135,7 +1075,7 @@ export default function App() {
   const handleRemoveFromLibrary = useCallback(async (track: Track) => {
     if (!userProfile) return;
     try {
-      const deletedTrack = await nostrClient.softDeleteTrack(track, userProfile);
+      const deletedTrack = await nostrClient.softDeleteTrack(track);
       setTracks(prev => {
         return upsertTrack(deletedTrack, prev, userProfile.pubkey);
       });
@@ -1853,6 +1793,11 @@ export default function App() {
                   initialYear={navYear}
                   libraryPresence={libraryPresence}
                   communityPresence={communityPresence}
+                  libraryStats={{
+                    artists: headerStats.uniqueArtists,
+                    albums: headerStats.numAlbums,
+                    tracks: headerStats.numTracks
+                  }}
                 />
               </div>
 
@@ -2138,7 +2083,6 @@ export default function App() {
           onSaveQueueAsPlaylist={handleSaveQueueAsPlaylist}
           onClose={() => setShowQueueDrawer(false)}
           onViewMetadata={handleShowTrackInfo}
-          isPlaying={isPlaying}
           isLive={isLive}
           onToggleLive={() => {
             const newLive = !isLive;
@@ -2247,7 +2191,7 @@ export default function App() {
       {/* Global Notifications */}
       <NotificationToast 
         notifications={notifications} 
-        onDismiss={(id) => {
+        onDismiss={() => {
           // Manual dismiss (implementation within hook handles auto-dismiss)
         }} 
       />

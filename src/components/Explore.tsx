@@ -10,21 +10,18 @@ import {
   Disc,
   Play,
   Sparkle,
-  Loader,
   ArrowLeft,
   Users,
-  Star,
-  Clock
+  Star
 } from 'lucide-react';
 import AlbumArt from './AlbumArt';
 import { Track, Playlist, NostrProfile } from '../types';
 import TrackList from './TrackList';
 import ArtistCollage from './ArtistCollage';
-import { AlbumGroup, groupTracksByVersion } from '../utils/grouping';
+import { AlbumGroup } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
 
 interface ExploreProps {
-  isActive: boolean;
   tracks: Track[];
   albums: AlbumGroup[];
   playlists: Playlist[];
@@ -50,11 +47,8 @@ interface ExploreProps {
   onBroadcastTrack?: (track: Track) => Promise<void>;
   onBroadcastAlbum?: (albumName: string, artistName: string) => Promise<void>;
   userPubkey?: string;
-  audioSettings?: any;
-  onPinTrack?: (track: Track) => void;
   onPinAlbum: (title: string, artist: string) => void;
   onPinArtist: (artist: string) => void;
-  onPinPlaylist?: (dTag: string) => void;
   onViewMetadata?: (track: Track) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
   musicalProfiles?: Record<string, import('../types').MusicalProfile>;
@@ -64,7 +58,6 @@ interface ExploreProps {
 }
 
 const Explore = memo(function Explore({
-  isActive,
   tracks,
   albums,
   playlists,
@@ -90,11 +83,8 @@ const Explore = memo(function Explore({
   onBroadcastTrack,
   onBroadcastAlbum,
   userPubkey,
-  audioSettings,
-  onPinTrack,
   onPinAlbum,
   onPinArtist,
-  onPinPlaylist,
   onViewMetadata,
   musicalProfile,
   musicalProfiles = {},

@@ -4,7 +4,7 @@
  */
 
 import { memo } from 'react';
-import { Play, Layers, MessageSquare, ArrowLeft, Trash2, Heart, ExternalLink, Globe, Pencil, Star } from 'lucide-react';
+import { Play, Layers, ArrowLeft, Trash2, Pencil, Star } from 'lucide-react';
 import { Track, Playlist, AudioSettings } from '../types';
 import AlbumArt from './AlbumArt';
 import TrackList from './TrackList';
@@ -22,7 +22,6 @@ interface PlaylistDetailsProps {
   onPlayPlaylist: (playlist: Playlist) => void;
   onBackToLibrary: () => void;
   onRemoveTrackFromPlaylist: (trackId: string, playlistId: string) => void;
-  onRemoveFromLibrary?: (track: Track) => void;
   onCloneTrack?: (track: Track) => void;
   onCloneAlbum?: (tracks: Track[], albumName: string, albumArtist: string) => void;
   onCloneArtist?: (tracks: Track[], artistName: string) => void;
@@ -57,7 +56,6 @@ const PlaylistDetails = memo(function PlaylistDetails({
   onPlayPlaylist,
   onBackToLibrary,
   onRemoveTrackFromPlaylist,
-  onRemoveFromLibrary,
   onCloneTrack,
   onCloneAlbum,
   onCloneArtist,
@@ -92,13 +90,6 @@ const PlaylistDetails = memo(function PlaylistDetails({
       return tracks.find(t => t.id === id && !t.deleted);
     })
     .filter((t): t is Track => !!t);
-
-  const handleRemoveFromLibrary = (track: Track) => {
-    if (!onRemoveFromLibrary) return;
-    if (confirm(`Remove "${track.title}" from your library? This will publish a deletion event to the network.`)) {
-      onRemoveFromLibrary(track);
-    }
-  };
 
   const formatDurationSum = (allTracks: Track[]) => {
     const totalSecs = allTracks.reduce((sum, t) => sum + t.duration, 0);

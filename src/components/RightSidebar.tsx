@@ -9,10 +9,9 @@ import {
   MessageSquare,
   X,
   Check,
-  Ban,
-  Plus
+  Ban
 } from 'lucide-react';
-import { LiveRoom, LiveChatMessage, NostrProfile, Track } from '../types';
+import { LiveRoom, LiveChatMessage, NostrProfile } from '../types';
 import { nostrClient } from '../utils/nostr';
 import AlbumArt from './AlbumArt';
 
