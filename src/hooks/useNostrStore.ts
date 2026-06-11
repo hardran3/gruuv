@@ -185,7 +185,8 @@ export function useNostrStore(
 
     if (pendingCount === 0) return;
 
-    const shouldThrottle = isScanning || isPlaying || isHidden;
+    const isSyncing = nostrClient.activeSyncs > 0;
+    const shouldThrottle = isScanning || isSyncing || isPlaying || isHidden;
     if (shouldThrottle && pendingCount < 2000 && !isHidden) return;
 
     const activePubkey = userProfile?.pubkey;
@@ -393,8 +394,9 @@ export function useNostrStore(
   const batchTimerRef = useRef<NodeJS.Timeout | null>(null);
   const scheduleBatchUpdate = useCallback(() => {
     if (!batchTimerRef.current) {
-      // Simple Throttle: 5s during scan, 1s otherwise
-      const delay = isScanning ? 5000 : 1000;
+      // Simple Throttle: 5s during scan/sync, 1s otherwise
+      const isSyncing = nostrClient.activeSyncs > 0;
+      const delay = (isScanning || isSyncing) ? 5000 : 1000;
       batchTimerRef.current = setTimeout(() => {
         batchTimerRef.current = null;
         flushBatchUpdates();

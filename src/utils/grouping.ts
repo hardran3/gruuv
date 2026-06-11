@@ -397,8 +397,15 @@ function parseTrackNum(val: string | undefined): number {
   return isNaN(parsed) ? 0 : parsed;
 }
 
+const titleCache = new Map<string, string>();
+
 function normalizeTitleForGrouping(title: string): string {
   if (!title) return '';
+  
+  if (titleCache.has(title)) {
+    return titleCache.get(title)!;
+  }
+
   let t = title.toLowerCase();
   // Remove common file extensions
   t = t.replace(/\.(mp3|flac|wav|m4a|ogg|aac|aiff)$/, '');
@@ -419,6 +426,13 @@ function normalizeTitleForGrouping(title: string): string {
   
   // Remove all non-alphanumeric characters (including spaces) for bulletproof matching
   t = t.replace(/[^\w]/g, '');
+  
+  // Keep cache bounded to prevent memory leaks in extreme edge cases
+  if (titleCache.size > 20000) {
+    titleCache.clear();
+  }
+  
+  titleCache.set(title, t);
   return t;
 }
 
