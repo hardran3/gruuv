@@ -275,6 +275,7 @@ export function findTrackMetadataVariants(track: Track, allTracks: Track[]): Tra
 
   const targetSha = track.sha256;
   const targetTitle = normalizeTitleForGrouping(track.title);
+  const targetArtist = normalizeTitleForGrouping(track.artist || track.albumArtist || '');
 
   allTracks.forEach(t => {
     if (seenIds.has(t.id)) return;
@@ -282,13 +283,19 @@ export function findTrackMetadataVariants(track: Track, allTracks: Track[]): Tra
 
     let isMatch = false;
 
-    // 1. Exact hash match
+    // 1. Exact hash match (High confidence)
     if (targetSha && t.sha256 === targetSha) {
       isMatch = true;
     } 
-    // 2. Semantic match (Normalized Title)
-    else if (targetTitle && normalizeTitleForGrouping(t.title) === targetTitle) {
-      isMatch = true;
+    // 2. Semantic match (Title + Artist) (Medium confidence)
+    // We REQUIRE both to match to avoid collisions between common titles like "Intro"
+    else if (targetTitle && targetArtist && targetArtist.length > 1) {
+      const otherTitle = normalizeTitleForGrouping(t.title);
+      const otherArtist = normalizeTitleForGrouping(t.artist || t.albumArtist || '');
+      
+      if (otherTitle === targetTitle && otherArtist === targetArtist) {
+        isMatch = true;
+      }
     }
 
     if (isMatch) {
