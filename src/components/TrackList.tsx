@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Play, Pause, Zap, Heart, Plus, Clock, MoreVertical, Trash2, Radio, Loader, Share2, Disc, User, Layers, Star, CheckCircle2, Tag } from 'lucide-react';
-import { Track, Playlist, AudioSettings } from '../types';
-import React, { useState, memo, useRef } from 'react';
+import { Play, Pause, Zap, Heart, Plus, Clock, MoreVertical, Trash2, Radio, Loader, Share2, Disc, User, Users, Music, Layers, Star, CheckCircle2, Tag } from 'lucide-react';
+import { Track, Playlist, AudioSettings, NostrProfile } from '../types';
+import React, { useState, memo, useRef, useEffect } from 'react';
 import * as nip19 from 'nostr-tools/nip19';
 import ShareModal from './ShareModal';
 import AlbumArt from './AlbumArt';
@@ -40,12 +40,15 @@ interface TrackListProps {
   isLoadingMore?: boolean;
   audioSettings?: AudioSettings;
   onPinTrack?: (track: Track) => void;
+  onPinAlbum?: (title: string, artist: string) => void;
+  onPinArtist?: (artist: string) => void;
   musicalProfile?: import('../types').MusicalProfile | null;
   isOtherUser?: boolean;
   preserveOrder?: boolean;
   libraryPresence?: Set<string>;
   communityPresence?: Set<string>;
   onViewMetadata?: (track: Track) => void;
+  heroAlbum?: import('../utils/grouping').AlbumGroup;
 }
 
 const TrackList = memo(function TrackList({
@@ -77,12 +80,15 @@ const TrackList = memo(function TrackList({
   isLoadingMore = false,
   audioSettings,
   onPinTrack,
+  onPinAlbum,
+  onPinArtist,
   musicalProfile,
   isOtherUser = false,
   preserveOrder = false,
   libraryPresence,
   communityPresence,
-  onViewMetadata
+  onViewMetadata,
+  heroAlbum
 }: TrackListProps) {
   // Trigger initial fetch if provided
   React.useEffect(() => {
@@ -98,6 +104,7 @@ const TrackList = memo(function TrackList({
   const [sharingTrack, setSharingTrack] = useState<Track | null>(null);
   
   const menuRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const versionMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [displayLimit, setDisplayLimit] = useState(200);
 
@@ -114,6 +121,16 @@ const TrackList = memo(function TrackList({
     }
   }, []);
 
+  React.useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (versionMenuRef.current && !versionMenuRef.current.contains(e.target as Node)) {
+        setActiveVersionMenuId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   // Grouping logic
   const groupedTracks = React.useMemo(() => {
     let result: Array<{
@@ -125,6 +142,7 @@ const TrackList = memo(function TrackList({
       bestVersion?: Track;
       versions: any[];
       id: string;
+      rawAlbum: any;
     }> = [];
 
     if (!showAlbumHeaders) {
@@ -138,7 +156,8 @@ const TrackList = memo(function TrackList({
         tracks: flatTracks, 
         bestVersion: undefined, 
         versions: [] as any[],
-        id: 'flat-list'
+        id: 'flat-list',
+        rawAlbum: null
       }];
     } else {
       const albums = groupTracksIntoAlbums(tracks, audioSettings, userPubkey);
@@ -173,7 +192,8 @@ const TrackList = memo(function TrackList({
           tracks: trackGroups.map(tg => tg.bestVersion),
           bestVersion: displayBestVersion,
           versions: album.versions,
-          id: album.id
+          id: album.id,
+          rawAlbum: album
         };
       });
     }
@@ -236,11 +256,125 @@ const TrackList = memo(function TrackList({
     return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
   };
 
+  const heroAlbumData = React.useMemo(() => {
+    if (!heroAlbum) return null;
+    const albumKey = `${heroAlbum.name}-${heroAlbum.artist}`;
+    const activeFormat = selectedVersions[albumKey];
+    
+    let resultTracks = heroAlbum.tracks;
+    let bestVersion = heroAlbum.bestVersion;
+
+    if (activeFormat) {
+      resultTracks = heroAlbum.tracks.filter(t => {
+        const trackFormat = normalizeFormat(t.format || '').toUpperCase() || 'UNKNOWN';
+        return trackFormat === activeFormat;
+      });
+      if (resultTracks.length > 0) bestVersion = resultTracks[0];
+    }
+    
+    const trackGroups = groupTracksByVersion(resultTracks, audioSettings, userPubkey);
+
+    return {
+      tracks: trackGroups.map(tg => tg.bestVersion),
+      bestVersion,
+      versions: heroAlbum.versions,
+      key: albumKey
+    };
+  }, [heroAlbum, selectedVersions, audioSettings, userPubkey]);
+
   return (
     <div className="w-full text-zinc-300">
+      {/* Hero Album Header: Used for full album drill-down view */}
+      {heroAlbum && heroAlbumData && (
+        <div className="space-y-6 text-left animate-fade-in mb-8">
+          <div className={`flex flex-col gap-6 border-b border-white/5 pb-8 ${activeAlbumMenuId === 'hero' || activeVersionMenuId === 'hero' ? 'relative z-50' : 'relative z-0'}`}>
+            <div className="flex flex-col md:flex-row items-end gap-6">
+              <AlbumArt src={heroAlbum.image} className="w-32 h-32 md:w-48 md:h-48 rounded-2xl object-cover shadow-2xl border border-white/5" alt={heroAlbum.name} />
+              
+              <div className="flex-1 space-y-2 md:pb-2">
+                <div className="flex items-center justify-between group/header">
+                  <h3 className="text-3xl md:text-5xl font-display font-black text-white tracking-tight">{heroAlbum.name}</h3>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); onPlayAlbum?.(heroAlbumData.tracks); }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-[10px] font-black transition-all shadow-lg shadow-orange-500/20 cursor-pointer border-none"
+                    >
+                      <Play className="w-3 h-3 fill-current" /> PLAY
+                    </button>
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); onAddToQueue(heroAlbumData.tracks); }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 text-zinc-300 rounded-lg text-[10px] font-black transition-all border border-white/5 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> QUEUE
+                    </button>
+                    <div className="relative ml-1">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setActiveAlbumMenuId(activeAlbumMenuId === 'hero' ? null : 'hero'); }}
+                        className="p-1.5 rounded-lg text-zinc-600 hover:text-white hover:bg-white/10 transition-all cursor-pointer border border-white/5 bg-transparent"
+                      >
+                        <MoreVertical className="w-4 h-4" />
+                      </button>
+                      {activeAlbumMenuId === 'hero' && (
+                        <div className="absolute right-0 top-10 z-50 w-48 bg-[#1A1A24] border border-white/10 rounded-xl shadow-2xl py-1.5 overflow-hidden text-left animate-in fade-in slide-in-from-top-1">
+                          <div className="space-y-0.5">
+                            {onCloneAlbum && heroAlbum.tracks.some(t => t.pubkey !== userPubkey) && (
+                              <button onClick={(e) => { e.stopPropagation(); onCloneAlbum(heroAlbum.tracks, heroAlbum.name, heroAlbum.artist); setActiveAlbumMenuId(null); }} className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-none bg-transparent"><Plus className="w-3.5 h-3.5 text-zinc-500" />Import Album</button>
+                            )}
+                            {onPinAlbum && (
+                              <button onClick={(e) => { e.stopPropagation(); onPinAlbum(heroAlbum.name, heroAlbum.artist); setActiveAlbumMenuId(null); }} className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5 mt-1 border-none bg-transparent"><Star className={`w-3.5 h-3.5 ${musicalProfile?.pinnedAlbums.some(a => a.title === heroAlbum.name && a.artist === heroAlbum.artist) ? 'fill-current text-orange-500' : 'text-zinc-500'}`} />{musicalProfile?.pinnedAlbums.some(a => a.title === heroAlbum.name && a.artist === heroAlbum.artist) ? 'Unpin Album' : 'Pin Album to Profile'}</button>
+                            )}
+                            {onEditAlbum && (
+                              <button onClick={(e) => { e.stopPropagation(); onEditAlbum(heroAlbum.name, heroAlbum.artist, heroAlbum.tracks); setActiveAlbumMenuId(null); }} className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5 mt-1 border-none bg-transparent"><Tag className="w-3.5 h-3.5 text-zinc-500" />Album Info & Metadata</button>
+                            )}
+                            {onBroadcastAlbum && userPubkey && heroAlbum.tracks.some(t => t.pubkey === userPubkey) && (
+                              <button onClick={async (e) => { e.stopPropagation(); setIsBroadcastingAlbum('hero'); setActiveAlbumMenuId(null); try { await onBroadcastAlbum(heroAlbum.name, heroAlbum.artist); } finally { setIsBroadcastingAlbum(null); } }} disabled={isBroadcastingAlbum === 'hero'} className="w-full px-3 py-2 text-xs text-emerald-400 hover:bg-emerald-500/10 flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5 mt-1 disabled:opacity-50 border-none bg-transparent">
+                                {isBroadcastingAlbum === 'hero' ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}Broadcast Update
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 text-xs font-bold">
+                  <div className="flex items-center gap-2 text-orange-500"><Users className="w-4 h-4" /><span>{heroAlbum.artist}</span></div>
+                  {heroAlbum.year && <div className="flex items-center gap-2 text-zinc-500"><Disc className="w-4 h-4" /><span>{heroAlbum.year}</span></div>}
+                  <div className="flex items-center gap-2 text-zinc-500"><Music className="w-4 h-4" /><span>{heroAlbumData.tracks.length} Tracks</span></div>
+                  {heroAlbum.versions.length > 1 && (
+                    <div className="flex items-center gap-2 relative" ref={activeVersionMenuId === 'hero' ? versionMenuRef : null}>
+                      <span className="opacity-30">•</span>
+                      <button onClick={(e) => { e.stopPropagation(); setActiveVersionMenuId(activeVersionMenuId === 'hero' ? null : 'hero'); }} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${ activeVersionMenuId === 'hero' ? 'bg-orange-500 border-orange-500 text-white' : 'bg-orange-500/10 border-orange-500/20 text-orange-400 hover:bg-orange-500/20' }`}>
+                        <span>{selectedVersions[heroAlbumData.key] || normalizeFormat(heroAlbumData.bestVersion?.format || '')}</span>
+                        {heroAlbumData.bestVersion?.bitrate && <><span className="opacity-30">•</span><span>{parseInt(heroAlbumData.bestVersion.bitrate) >= 1000 ? (parseInt(heroAlbumData.bestVersion.bitrate)/1000).toFixed(1) + 'M' : heroAlbumData.bestVersion.bitrate.replace('kbps', '')}</span></>}
+                        <span className="ml-0.5 opacity-50 text-[7px]">▼</span>
+                      </button>
+                      {activeVersionMenuId === 'hero' && (
+                        <div className="absolute left-4 top-9 z-50 w-56 bg-[#1A1A24] border border-white/10 rounded-xl shadow-2xl py-1.5 overflow-hidden text-left animate-in fade-in slide-in-from-top-1">
+                          <p className="px-3 py-1 text-[8px] font-black text-zinc-500 uppercase tracking-widest border-b border-white/5 mb-1">Available Versions</p>
+                          {heroAlbum.versions.map(v => {
+                            const currentBestFormat = normalizeFormat(heroAlbum.bestVersion!.format || '').toUpperCase() || 'UNKNOWN';
+                            const isSelected = selectedVersions[heroAlbumData.key] === v.id || (!selectedVersions[heroAlbumData.key] && v.id === currentBestFormat);
+                            return (
+                              <button key={v.id} onClick={(e) => { e.stopPropagation(); setSelectedVersions(prev => ({ ...prev, [heroAlbumData.key]: v.id })); setActiveVersionMenuId(null); }} className={`w-full px-3 py-2 text-[10px] flex flex-col gap-0.5 hover:bg-white/5 transition-all cursor-pointer border-none bg-transparent ${ isSelected ? 'bg-orange-500/10 text-orange-400' : 'text-zinc-400' }`}>
+                                <div className="flex items-center justify-between font-bold"><span>{v.format}</span>{isSelected && <span className="text-[8px] text-orange-500">ACTIVE</span>}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* List Header */}
-      {!showAlbumHeaders && (
-        <div className="grid grid-cols-[40px_1fr_80px] md:grid-cols-[50px_1fr_90px] lg:grid-cols-[50px_1fr_120px_90px] gap-2 md:gap-4 px-2 md:px-4 py-2 border-b border-white/5 text-[10px] font-bold uppercase tracking-widest text-zinc-500 font-mono items-center">
+      {!showAlbumHeaders && !heroAlbum && (
+        <div className="grid grid-cols-[40px_1fr_80px] md:grid-cols-[50px_1fr_90px] lg:grid-cols-[50px_1.5fr_1fr_120px] gap-2 md:gap-4 px-2 md:px-4 py-2 border-b border-white/5 text-[10px] font-bold uppercase tracking-widest text-zinc-500 font-mono items-center">
           <div className="text-center">#</div>
           <div className="text-left">Track</div>
           <div className="text-left hidden lg:block">Album</div>
@@ -252,10 +386,17 @@ const TrackList = memo(function TrackList({
 
       {/* List Body */}
       <div className="relative">
-        {groupedTracks.map((group, gIdx) => (
+        {(heroAlbum && heroAlbumData ? [{
+          title: null,
+          artist: heroAlbum.artist,
+          tracks: heroAlbumData.tracks,
+          id: 'hero-list',
+          versions: [],
+          rawAlbum: heroAlbum
+        }] : groupedTracks).map((group, gIdx) => (
           <div key={`${group.title || 'flat'}-${group.artist}-${gIdx}`}>
             {/* Album Header */}
-            {showAlbumHeaders && group.title && (
+            {showAlbumHeaders && group.title && !heroAlbum ? (
               <div className={`flex items-end gap-4 px-4 py-8 bg-gradient-to-t from-white/2 to-transparent border-b border-white/5 mt-6 first:mt-0 ${
                 activeAlbumMenuId === `${group.title}-${group.artist}` || activeVersionMenuId === `${group.title}-${group.artist}` 
                   ? 'relative z-50' 
@@ -309,7 +450,7 @@ const TrackList = memo(function TrackList({
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onCloneAlbum(group.tracks, group.title!, group.artist!);
+                                  onCloneAlbum(group.rawAlbum?.tracks || group.tracks, group.title!, group.artist!);
                                   setActiveAlbumMenuId(null);
                                 }}
                                 className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-none bg-transparent"
@@ -322,7 +463,7 @@ const TrackList = memo(function TrackList({
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onEditAlbum(group.title!, group.artist!, group.tracks);
+                                  onEditAlbum(group.title!, group.artist!, group.rawAlbum?.tracks || group.tracks);
                                   setActiveAlbumMenuId(null);
                                 }}
                                 className="w-full px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2 transition-colors cursor-pointer border-t border-white/5 mt-1 border-none bg-transparent"
@@ -373,7 +514,7 @@ const TrackList = memo(function TrackList({
                                 : 'bg-white/5 border-white/5 text-zinc-400 hover:bg-white/10'
                             }`}
                           >
-                            <span>{normalizeFormat(group.bestVersion.format || '')}</span>
+                            <span>{selectedVersions[`${group.title}-${group.artist}`] || normalizeFormat(group.bestVersion.format || '')}</span>
                             {group.bestVersion.bitrate && (
                               <>
                                 <span className="opacity-30">•</span>
@@ -436,7 +577,7 @@ const TrackList = memo(function TrackList({
                   </div>
                 </div>
               </div>
-            )}
+            ) : null}
 
             {/* Tracks List */}
             <div className="divide-y divide-zinc-900/40">
@@ -448,17 +589,19 @@ const TrackList = memo(function TrackList({
                   const showDiscSeparator = hasMultipleDiscs && currentDisc !== (group.tracks[idx - 1]?.discNumber || '1');
                   const globalIdx = flatTrackIds.indexOf(track.id);
                   const totalTracks = flatTrackIds.length;
-                  const openUp = totalTracks > 3 && globalIdx >= totalTracks - 2 && globalIdx >= 2;
-
+                  
                   return (
                     <React.Fragment key={track.id}>
                       {showDiscSeparator && (
-                        <div className="px-4 py-2 bg-white/2 border-y border-white/5 text-[9px] font-black text-zinc-500 uppercase tracking-[0.2em]">Disc {currentDisc}</div>
+                        <div className="px-4 py-3 bg-zinc-900/20 border-y border-white/5 flex items-center gap-2">
+                          <Disc className="w-3.5 h-3.5 text-orange-500" />
+                          <span className="text-[10px] font-black text-zinc-500 uppercase tracking-[0.2em]">Disc {currentDisc}</span>
+                        </div>
                       )}
                       <div
                         onClick={() => onAddToQueue(track)}
                         onDoubleClick={() => onTrackSelect(track)}
-                        className={`grid grid-cols-[40px_1fr_80px] md:grid-cols-[50px_1fr_90px] lg:grid-cols-[50px_1fr_120px_90px] gap-2 md:gap-4 px-2 md:px-4 py-3.5 items-center group cursor-pointer transition-colors duration-150 select-none ${
+                        className={`grid grid-cols-[40px_1fr_80px] md:grid-cols-[50px_1fr_90px] lg:grid-cols-[50px_1.5fr_1fr_120px] gap-2 md:gap-4 px-2 md:px-4 py-3.5 items-center group cursor-pointer transition-colors duration-150 select-none ${
                           isCurrent ? 'bg-orange-500/5 border-l-2 border-orange-500 text-white' : 'hover:bg-[#20202A] border-l-2 border-transparent hover:border-zinc-800'
                         } ${activeMenuId === track.id ? 'relative z-50' : 'relative z-0'}`}
                       >
@@ -476,27 +619,29 @@ const TrackList = memo(function TrackList({
                         </div>
 
                         <div className="flex items-center gap-2 md:gap-3 text-left truncate">
-                          {!showAlbumHeaders && (
+                          {!heroAlbum && (
                             <AlbumArt src={track.image} className="w-9 h-9 md:w-10 md:h-10 rounded object-cover border border-white/5 shrink-0" />
                           )}
                           <div className="truncate">
                             <div className="flex items-center gap-2">
                               <p className={`text-xs md:text-sm font-semibold truncate ${isCurrent ? 'text-orange-400' : 'text-zinc-100'}`}>{track.title}</p>
-                              {((libraryPresence?.has(track.sha256 || '') || libraryPresence?.has(`36787:${track.pubkey}:${track.dTag}`)) || track.pubkey === userPubkey) ? (
-                                <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
-                              ) : (communityPresence?.has(track.sha256 || '') || communityPresence?.has(`36787:${track.pubkey}:${track.dTag}`)) ? (
-                                <CheckCircle2 className="w-3 h-3 text-orange-500 shrink-0" />
-                              ) : null}
-                              <div className="flex items-center gap-1 px-1 py-0.5 bg-white/5 rounded text-[7px] font-black text-zinc-500 uppercase tracking-tighter shrink-0 border border-white/5">
-                                <span>{normalizeFormat(track.format || '')}</span>
-                                {track.bitrate && <><span className="opacity-20">•</span><span>{parseInt(track.bitrate) >= 1000 ? (parseInt(track.bitrate)/1000).toFixed(1) + 'M' : track.bitrate.replace('kbps', '')}</span></>}
-                              </div>
+                              {(libraryPresence?.has(track.sha256 || '') || (track.dTag && libraryPresence?.has(`36787:${track.pubkey}:${track.dTag}`)) || track.pubkey === userPubkey) ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" title="In your library" />
+                              ) : (communityPresence?.has(track.sha256 || '') || (track.dTag && communityPresence?.has(`36787:${track.pubkey}:${track.dTag}`))) && (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-orange-500 shrink-0 opacity-50" title="In community library" />
+                              )}
+                              {track.format && (
+                                <div className="flex items-center gap-1 px-1 py-0.5 bg-white/5 rounded text-[7px] font-black text-zinc-500 uppercase tracking-tighter shrink-0 border border-white/5">
+                                  <span>{normalizeFormat(track.format)}</span>
+                                  {track.bitrate && <><span className="opacity-20">•</span><span>{parseInt(track.bitrate) >= 1000 ? (parseInt(track.bitrate)/1000).toFixed(1) + 'M' : track.bitrate.replace('kbps', '')}</span></>}
+                                </div>
+                              )}
                             </div>
-                            <p className="text-[10px] md:text-xs text-zinc-400 truncate mt-0.5">{track.artist}{track.year && !showAlbumHeaders && <span className="ml-2 px-1.5 py-0.5 bg-white/5 text-zinc-500 rounded text-[9px] font-mono">{track.year}</span>}</p>
+                            <p className="text-[10px] md:text-xs text-zinc-400 truncate mt-0.5">{track.artist}</p>
                           </div>
                         </div>
 
-                        <div className="text-zinc-400 text-xs truncate text-left hidden lg:block">{!showAlbumHeaders && track.album}</div>
+                        <div className="text-zinc-400 text-xs truncate text-left hidden lg:block">{!heroAlbum && track.album}</div>
 
                         <div className="flex items-center justify-end gap-3">
                           <div className="relative flex items-center justify-end min-w-[64px] h-8">
@@ -511,7 +656,7 @@ const TrackList = memo(function TrackList({
                               <MoreVertical className="w-4 h-4" />
                             </button>
                             {activeMenuId === track.id && (
-                              <div className={`absolute right-0 w-48 bg-[#1C1C26] border border-white/10 rounded-xl shadow-2xl p-1 z-50 text-left ${ openUp ? 'bottom-6' : 'top-6' }`}>
+                              <div className={`absolute right-0 w-48 bg-[#1C1C26] border border-white/10 rounded-xl shadow-2xl p-1 z-50 text-left ${ (idx > (group.tracks.length - 5) && totalTracks > 10) ? 'bottom-6' : 'top-6' }`}>
                                 <button onClick={(e) => { e.stopPropagation(); onTrackSelect(track); setActiveMenuId(null); }} className="w-full px-3 py-1.5 text-xs text-orange-400 hover:bg-orange-500/10 rounded-lg cursor-pointer flex items-center gap-2 transition-colors font-bold border-none bg-transparent"><Play className="w-3.5 h-3.5 fill-current" />Play Now</button>
                                 <button onClick={(e) => { e.stopPropagation(); onPlayNext(track); setActiveMenuId(null); }} className="w-full px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white rounded-lg cursor-pointer flex items-center gap-2 transition-colors border-none bg-transparent"><Play className="w-3.5 h-3.5 text-zinc-500" />Play Next</button>
                                 <button onClick={(e) => { e.stopPropagation(); onAddToQueue(track); setActiveMenuId(null); }} className="w-full px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white rounded-lg cursor-pointer flex items-center gap-2 transition-colors border-none bg-transparent"><Plus className="w-3.5 h-3.5 text-zinc-500" />Add to Queue</button>
