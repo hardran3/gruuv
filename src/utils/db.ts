@@ -8,7 +8,7 @@ import { Track, Playlist, NostrProfile } from '../types';
 // A simple IndexedDB utility to store local audio tracks and cover assets
 const DB_NAME = 'GrooveNostrDB';
 const DB_VERSION = 5;
-export const CACHE_VERSION = 19; // Increment to force a full metadata cache rebuild
+export const CACHE_VERSION = 20; // Increment to force a full metadata cache rebuild
 const HISTORY_STORE = 'uploadHistory';
 const TRACKS_STORE = 'tracks';
 const PLAYLISTS_STORE = 'playlists';

@@ -1264,7 +1264,8 @@ export default function App() {
         lastProcessedChatIdRef.current = latest.id;
         
         // Only notify if not from self and sidebar is closed
-        if (latest.pubkey !== userProfile?.pubkey && activeTab !== 'live-session') {
+        const isSelf = latest.pubkey.toLowerCase() === userProfile?.pubkey?.toLowerCase();
+        if (!isSelf && activeTab !== 'live-session') {
           const profile = profiles[latest.pubkey];
           
           // Format message for OS alert (handling requests vs text)

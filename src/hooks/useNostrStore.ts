@@ -145,9 +145,16 @@ export function useNostrStore(
   const pendingLiveStationsRef = useRef<Record<string, { pk: string, data: any, type: 'playlist' | 'status', createdAt: number, roomId?: string }>>({});
   const pendingLiveChatRef = useRef<Array<{pk: string, msg: any}>>([]);
   
+  const albumsRef = useRef<AlbumGroup[]>([]);
+  const trackGroupsRef = useRef<TrackGroup[]>([]);
+  
   const mergeWorkerRef = useRef<Worker | null>(null);
   const isWorkerBusyRef = useRef<boolean>(false);
   const pendingWorkerBatchRef = useRef<Track[]>([]);
+
+  // Track settings for incremental reset
+  const lastSettingsRef = useRef<string>('');
+  const lastPubkeyRef = useRef<string | undefined>(undefined);
 
   const flushBatchUpdates = useCallback(() => {
     const isHidden = document.visibilityState === 'hidden';
@@ -184,6 +191,17 @@ export function useNostrStore(
     if (shouldThrottle && pendingCount < 2000 && !isHidden) return;
 
     const activePubkey = userProfile?.pubkey;
+    const settingsKey = JSON.stringify(connectionSettings.audioSettings || {});
+    
+    // Check if we need to force a full rebuild due to settings/profile changes
+    const forceFullRebuild = activePubkey !== lastPubkeyRef.current || settingsKey !== lastSettingsRef.current;
+    if (forceFullRebuild) {
+      lastPubkeyRef.current = activePubkey;
+      lastSettingsRef.current = settingsKey;
+      albumsRef.current = [];
+      trackGroupsRef.current = [];
+    }
+
     const mode = connectionSettings.cacheMode || 'all';
 
     // Process Follows
@@ -278,15 +296,19 @@ export function useNostrStore(
         unprocessedPubkeysRef.current.add(t.pubkey);
         if (t.seenPubkeys) t.seenPubkeys.forEach(pk => unprocessedPubkeysRef.current.add(pk));
       });
-      
+
       const next = mergeTrackBatches(batch, tracksRef.current, activePubkey);
       setTracksState(next);
       tracksRef.current = next;
 
-      setAlbums(groupTracksIntoAlbums(next, connectionSettings.audioSettings, activePubkey));
+      // INCREMENTAL Grouping: Extremely fast, only processes the new batch
+      const updatedAlbums = groupTracksIntoAlbums(batch, connectionSettings.audioSettings, activePubkey, albumsRef.current);
+      albumsRef.current = updatedAlbums;
+      setAlbums(updatedAlbums);
 
-      const trackGroups = groupTracksByVersion(next, connectionSettings.audioSettings, activePubkey);
-      setTopTracks(trackGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
+      const updatedGroups = groupTracksByVersion(batch, connectionSettings.audioSettings, activePubkey, trackGroupsRef.current);
+      trackGroupsRef.current = updatedGroups;
+      setTopTracks(updatedGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
 
       const toCache = mode === 'all' ? batch : (mode === 'library' && activePubkey ? batch.filter(t => t.pubkey === activePubkey || (t.seenPubkeys && t.seenPubkeys.includes(activePubkey))) : []);
       if (toCache.length > 0) saveTracksBatch(toCache, activePubkey).catch(() => {});

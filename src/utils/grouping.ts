@@ -48,8 +48,8 @@ export interface TrackGroup {
  * 2. Title + Artist
  * 3. Fallback: 2/3 match rule on (Title, Year, Image URL).
  */
-export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings, userPubkey?: string): AlbumGroup[] {
-  const groups: AlbumGroup[] = [];
+export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings, userPubkey?: string, existingAlbums?: AlbumGroup[]): AlbumGroup[] {
+  const groups: AlbumGroup[] = existingAlbums ? [...existingAlbums] : [];
   const activeTracks = tracks.filter(t => !t.deleted);
 
   // Optimization: Use Maps for O(1) lookups instead of nested find()
@@ -60,6 +60,30 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
   const titleMap = new Map<string, AlbumGroup>();
 
   const genericTitles = new Set(['greatest hits', 'live', 'best of', 'unknown album', 'single', 'ep', 'remixes', 'deluxe edition', 'special edition', 'greatest hits vol. 1', 'greatest hits vol. 2', '']);
+
+  // If we have existing albums, populate the maps first
+  if (existingAlbums) {
+    groups.forEach(album => {
+      const titleKey = (album.name || '').toLowerCase().trim();
+      const artistKey = (album.artist || '').toLowerCase().trim();
+      const imageKey = (album.image || '').toLowerCase().trim();
+      const yearKey = (album.year || '').toLowerCase().trim();
+      
+      const taaKey = `${titleKey}|${artistKey}`;
+      const tiKey = `${titleKey}|${imageKey}`;
+      const tyKey = `${titleKey}|${yearKey}`;
+      
+      if (artistKey) titleAlbumArtistMap.set(taaKey, album);
+      if (artistKey) titleArtistMap.set(taaKey, album); // Simplified fallback
+      if (imageKey) titleImageMap.set(tiKey, album);
+      if (!genericTitles.has(titleKey)) {
+        if (yearKey) titleYearMap.set(tyKey, album);
+        titleMap.set(titleKey, album);
+      }
+    });
+  }
+
+  const dirtyAlbums = new Set<AlbumGroup>();
 
   activeTracks.forEach(track => {
     const title = (track.album || 'Unknown Album').trim();
@@ -128,6 +152,13 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
       }
     }
 
+    // Performance: Only mark as dirty if the track is NOT already in the album
+    // (This allows passing the full library but still being fast if most tracks are already grouped)
+    if (!match.tracks.some(t => t.id === track.id)) {
+      match.tracks.push(track);
+      dirtyAlbums.add(match);
+    }
+
     // Update metadata if missing
     if (!match.year && track.year) {
       match.year = track.year;
@@ -164,12 +195,12 @@ export function groupTracksIntoAlbums(tracks: Track[], settings?: AudioSettings,
         }
       });
     }
-
-    match.tracks.push(track);
   });
 
-  // Second pass: group versions by format only and analyze formats
-  groups.forEach(group => {
+  // Second pass: ONLY re-analyze albums that were touched/created (dirty)
+  const targetAlbums = existingAlbums ? Array.from(dirtyAlbums) : groups;
+
+  targetAlbums.forEach(group => {
     const formatMap = new Map<string, Track[]>();
     const formats = new Set<string>();
     const pks = new Set<string>();
@@ -389,12 +420,31 @@ function normalizeTitleForGrouping(title: string): string {
  * Within an album, titles are aggressively normalized to ensure tracks from 
  * different publishers with different tagging conventions perfectly deduplicate.
  */
-export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, userPubkey?: string): TrackGroup[] {
-  const groups: TrackGroup[] = [];
+export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, userPubkey?: string, existingGroups?: TrackGroup[]): TrackGroup[] {
+  const groups: TrackGroup[] = existingGroups ? [...existingGroups] : [];
   
   // Maps for O(1) lookups
   const indexMap = new Map<string, TrackGroup>();
   const titleMap = new Map<string, TrackGroup>();
+
+  // Pre-populate maps if we have existing groups
+  if (existingGroups) {
+    groups.forEach(g => {
+      const albumKey = normalizeTitleForGrouping(g.album || '');
+      const titleKey = normalizeTitleForGrouping(g.title || '');
+      const disc = parseTrackNum(g.discNumber || '1');
+      const trackNum = parseTrackNum(g.trackNumber);
+
+      if (trackNum > 0) {
+        indexMap.set(`${albumKey}|${disc}|${trackNum}`, g);
+      }
+      if (titleKey) {
+        titleMap.set(`${albumKey}|${titleKey}`, g);
+      }
+    });
+  }
+
+  const dirtyGroups = new Set<TrackGroup>();
 
   tracks.forEach(track => {
     const titleKey = normalizeTitleForGrouping(track.title);
@@ -428,26 +478,22 @@ export function groupTracksByVersion(tracks: Track[], settings?: AudioSettings, 
         bestVersion: track // Temporary
       };
       groups.push(match);
+      
+      // Register new group in maps
+      if (trackNum > 0) indexMap.set(`${albumKey}|${disc}|${trackNum}`, match);
+      if (titleKey) titleMap.set(`${albumKey}|${titleKey}`, match);
     }
 
-    match.versions.push(track);
-
-    // Register/update both maps with this group to link different metadata variants
-    if (trackNum > 0) {
-      const indexKey = `${albumKey}|${disc}|${trackNum}`;
-      if (!indexMap.has(indexKey)) {
-        indexMap.set(indexKey, match);
-      }
-    }
-    if (titleKey) {
-      const titleLookupKey = `${albumKey}|${titleKey}`;
-      if (!titleMap.has(titleLookupKey)) {
-        titleMap.set(titleLookupKey, match);
-      }
+    // Performance: Only mark as dirty if the track is NOT already in the group
+    if (!match.versions.some(v => v.id === track.id)) {
+      match.versions.push(track);
+      dirtyGroups.add(match);
     }
   });
 
-  groups.forEach(g => {
+  const targetGroups = existingGroups ? Array.from(dirtyGroups) : groups;
+
+  targetGroups.forEach(g => {
     let best = getBestVersion(g.versions, settings, userPubkey);
     
     // Metadata Inheritance: If the chosen best version is missing crucial metadata,
