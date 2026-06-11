@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Sparkle, Compass, Radio, Library, UploadCloud, Sliders, Search as SearchIcon, Key, RefreshCw } from 'lucide-react';
+import { Sparkle, Compass, Radio, Library, UploadCloud, Sliders, Search as SearchIcon, Key, RefreshCw, Loader } from 'lucide-react';
 import { Track, Playlist, NostrProfile, ConnectionSettings, UserStatus, UploadQueueItem, MusicalProfile, AlbumGroup, LiveRoom, LiveChatMessage } from './types';
 import Sidebar from './components/Sidebar';
 import Player from './components/Player';
@@ -122,6 +122,9 @@ export default function App() {
     activeTasks,
     globalFollows,
     followersCount,
+    isAppInitializing,
+    isInitialSync,
+    ingestedCount,
     libraryMode,
     requestedProfilesRef,
     liveStations,
@@ -1565,6 +1568,30 @@ export default function App() {
       room.status
     );
   }, [setAuthorityMode, setIsLive, setRepeatMode, setShuffleMode, syncState]);
+
+  // Startup Shield: Suppress heavy UI while initializing data
+  if (isAppInitializing || (isInitialSync && ingestedCount < 100)) {
+    return (
+      <div className="fixed inset-0 z-[1000] flex flex-col items-center justify-center bg-[#0F0F13] font-sans">
+        <div className="relative mb-12">
+          <div className="absolute inset-0 bg-orange-500/20 blur-3xl animate-pulse rounded-full" />
+          <img src="/gruuv_logo.png" className="w-24 h-24 relative animate-float drop-shadow-[0_0_15px_rgba(249,115,22,0.4)]" alt="Logo" />
+        </div>
+        
+        <div className="flex flex-col items-center gap-4 animate-fade-in">
+          <div className="flex items-center gap-2">
+            <Loader className="w-4 h-4 text-orange-500 animate-spin" />
+            <h1 className="text-xl font-black text-white uppercase tracking-tighter">Gruuv is waking up...</h1>
+          </div>
+          <p className="text-zinc-500 text-xs font-bold uppercase tracking-widest animate-pulse text-center max-w-xs px-4">
+            {ingestedCount > 0 
+              ? `Synchronizing ${ingestedCount.toLocaleString()} tracks from the network...` 
+              : 'Establishing connection to decentralized relays'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-[100dvh] bg-[#0F0F13] text-zinc-100 overflow-hidden font-sans antialiased">

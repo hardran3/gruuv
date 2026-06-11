@@ -45,6 +45,8 @@ export class NostrBlossomManager {
   public messageQueue: string[] = [];
   public isProcessingQueue: boolean = false;
   public recentlyPublishedIds: Set<string> = new Set();
+  public activeSyncs: number = 0;
+  public onSyncCompleteCallback?: () => void;
 
   public blossom: BlossomManager;
   public parser: ParserManager;
@@ -362,6 +364,10 @@ export class NostrBlossomManager {
     if (onLivePlaylist) this.onLivePlaylistCallback = onLivePlaylist;
     if (onLiveState) this.onLiveStateCallback = onLiveState;
     if (onLiveChat) this.onLiveChatCallback = onLiveChat;
+  }
+
+  public registerSyncCompleteCallback(cb: () => void) {
+    this.onSyncCompleteCallback = cb;
   }
 
   public registerProfileCallback(cb: (profile: Partial<NostrProfile>) => void) {

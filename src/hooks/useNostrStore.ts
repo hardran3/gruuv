@@ -46,6 +46,9 @@ export function useNostrStore(
   const [albums, setAlbums] = useState<AlbumGroup[]>([]);
   const [topTracks, setTopTracks] = useState<Track[]>([]);
   const [activeTasks, setActiveTasks] = useState<ActivityTask[]>([]);
+  const [isAppInitializing, setIsAppInitializing] = useState(true);
+  const [isInitialSync, setIsInitialSync] = useState(true);
+  const [ingestedCount, setIngestedCount] = useState(0);
   const [liveStations, setLiveStations] = useState<Record<string, LiveRoom>>({});
   const [liveChat, setLiveChat] = useState<LiveChatMessage[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -155,6 +158,7 @@ export function useNostrStore(
   // Track settings for incremental reset
   const lastSettingsRef = useRef<string>('');
   const lastPubkeyRef = useRef<string | undefined>(undefined);
+  const lastFullFlushRef = useRef<number>(0);
 
   const flushBatchUpdates = useCallback(() => {
     const isHidden = document.visibilityState === 'hidden';
@@ -298,19 +302,30 @@ export function useNostrStore(
       });
 
       const next = mergeTrackBatches(batch, tracksRef.current, activePubkey);
-      setTracksState(next);
       tracksRef.current = next;
 
-      // INCREMENTAL Grouping: Extremely fast, only processes the new batch
+      // INCREMENTAL Grouping: Still perform the work in the ref to keep state up to date
       const updatedAlbums = groupTracksIntoAlbums(batch, connectionSettings.audioSettings, activePubkey, albumsRef.current);
       albumsRef.current = updatedAlbums;
-      setAlbums(updatedAlbums);
 
       const updatedGroups = groupTracksByVersion(batch, connectionSettings.audioSettings, activePubkey, trackGroupsRef.current);
       trackGroupsRef.current = updatedGroups;
-      setTopTracks(updatedGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
 
-      const toCache = mode === 'all' ? batch : (mode === 'library' && activePubkey ? batch.filter(t => t.pubkey === activePubkey || (t.seenPubkeys && t.seenPubkeys.includes(activePubkey))) : []);
+      const nowMs = Date.now();
+      const shouldForceFlush = isInitialSync && (nowMs - lastFullFlushRef.current > 5000);
+
+      // SILENT INGESTION: Only update the main state if we are NOT in the initial sync phase (or every 5s)
+      // This bypasses the massive React reconciliation cost during the high-volume flood.
+      if (!isInitialSync || shouldForceFlush) {
+        setTracksState(next);
+        setAlbums(updatedAlbums);
+        setTopTracks(updatedGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
+        lastFullFlushRef.current = nowMs;
+      } else {
+        // Just update the simple counter for the splash screen
+        setIngestedCount(next.length);
+      }
+
       if (toCache.length > 0) saveTracksBatch(toCache, activePubkey).catch(() => {});
     }
 
@@ -405,12 +420,14 @@ export function useNostrStore(
   const batchTimerRef = useRef<NodeJS.Timeout | null>(null);
   const scheduleBatchUpdate = useCallback(() => {
     if (!batchTimerRef.current) {
+      // Dynamic Throttle: 5s during initial sync, 1s otherwise
+      const delay = isInitialSync ? 5000 : 1000;
       batchTimerRef.current = setTimeout(() => {
         batchTimerRef.current = null;
         flushBatchUpdates();
-      }, 1000);
+      }, delay);
     }
-  }, [flushBatchUpdates]);
+  }, [flushBatchUpdates, isInitialSync]);
 
   // Initialization & Callbacks
   const isAppDataInitializedRef = useRef(false);
@@ -433,20 +450,22 @@ export function useNostrStore(
       // Load DB
       const [cachedTracks, cachedPlaylists, cachedProfiles] = await Promise.all([getAllTracks(), getAllPlaylists(), getAllProfiles()]);
       const activePubkey = userProfile?.pubkey;
-      let currentTracks: Track[] = [];
-      for (let i = 0; i < cachedTracks.length; i += 500) {
-        currentTracks = mergeTrackBatches(cachedTracks.slice(i, i + 500), currentTracks, activePubkey);
-        await new Promise(r => setTimeout(r, 0));
-      }
+      
+      // Fast-path for initial load: assumes DB is mostly valid, just needs one pass merge
+      let currentTracks = mergeTrackBatches(cachedTracks, [], activePubkey);
+      
       if (currentTracks.length > 0) {
         const sorted = currentTracks.sort((a, b) => b.createdAt - a.createdAt);
-        setTracks(sorted);
+        setTracksState(sorted);
+        tracksRef.current = sorted;
         
         // Initialize albums and top tracks from cache
         const initialAlbums = groupTracksIntoAlbums(sorted, connectionSettings.audioSettings, activePubkey);
+        albumsRef.current = initialAlbums;
         setAlbums(initialAlbums);
         
         const trackGroups = groupTracksByVersion(sorted, connectionSettings.audioSettings, activePubkey);
+        trackGroupsRef.current = trackGroups;
         setTopTracks(trackGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
 
         const maxTs = Math.max(...sorted.map(t => t.createdAt));
@@ -458,6 +477,29 @@ export function useNostrStore(
         cachedProfiles.forEach(p => profileMap[p.pubkey] = p);
         setProfiles(prev => ({ ...profileMap, ...prev }));
       }
+
+      // App is now ready for basic interaction (local data loaded)
+      setIsAppInitializing(false);
+
+      // Register definitive sync complete callback
+      nostrClient.registerSyncCompleteCallback(() => {
+        console.log("[Performance] Ininitial relay sync (EOSE) complete. Transitioning to real-time.");
+        setIsInitialSync(false);
+        // Force a final flush to ensure UI is perfectly in sync
+        flushBatchUpdates();
+      });
+
+      // Fail-safe: End initial sync mode after 15 seconds if EOSE is slow but we have data
+      setTimeout(() => {
+        setIsInitialSync(prev => {
+          if (prev) {
+            console.log("[Performance] Fail-safe sync timeout triggered.");
+            // One final flush on exit
+            flushBatchUpdates();
+          }
+          return false;
+        });
+      }, 15000);
 
       // Callbacks
       nostrClient.registerCallbacks(
@@ -598,6 +640,8 @@ export function useNostrStore(
     activeTasks,
     globalFollows,
     followersCount,
+    isAppInitializing,
+    isInitialSync,
     libraryMode,
     requestedProfilesRef,
     liveStations,

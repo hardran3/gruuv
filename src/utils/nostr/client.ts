@@ -747,23 +747,37 @@ export class ClientManager {
   private async syncRelayOnConnect(ws: WebSocket, url: string) {
     const hasRunBefore = localStorage.getItem('gruuv_has_run_before') === 'true';
     
-    if (!hasRunBefore) {
-      console.log(`[Sync] Starting automated historical light scan on relay: ${url}`);
-      try {
+    // Increment active syncs count
+    this.core.activeSyncs++;
+
+    try {
+      if (!hasRunBefore) {
+        console.log(`[Sync] Starting automated historical light scan on relay: ${url}`);
         await this.scanSingleRelay(ws, url);
         // Mark that at least one scan has run successfully
         localStorage.setItem('gruuv_has_run_before', 'true');
-      } catch (e) {
-        console.warn(`[Sync] Light scan failed on relay: ${url}`, e);
-      }
-    } else {
-      const lastTs = parseInt(localStorage.getItem('gruuv_last_sync_timestamp') || '0');
-      if (lastTs > 0) {
-        console.log(`[Sync] Starting automated delta sync on relay: ${url} since ${lastTs}`);
-        try {
+      } else {
+        const lastTs = parseInt(localStorage.getItem('gruuv_last_sync_timestamp') || '0');
+        if (lastTs > 0) {
+          console.log(`[Sync] Starting automated delta sync on relay: ${url} since ${lastTs}`);
           await this.syncSingleRelay(ws, url, lastTs);
-        } catch (e) {
-          console.warn(`[Sync] Delta sync failed on relay: ${url}`, e);
+        } else {
+          // Fallback to light scan if timestamp is missing
+          await this.scanSingleRelay(ws, url);
+        }
+      }
+    } catch (e) {
+      console.warn(`[Sync] Sync failed on relay: ${url}`, e);
+    } finally {
+      // Decrement active syncs count
+      this.core.activeSyncs--;
+      
+      // If all syncs are complete, notify the store
+      if (this.core.activeSyncs <= 0) {
+        this.core.activeSyncs = 0; // Guard against negative
+        console.log("[Sync] All initial relay floods have reached EOSE.");
+        if (this.core.onSyncCompleteCallback) {
+          this.core.onSyncCompleteCallback();
         }
       }
     }
