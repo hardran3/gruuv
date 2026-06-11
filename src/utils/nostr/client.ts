@@ -53,8 +53,7 @@ export class ClientManager {
             },
             {
               authors: [this.core.activePubkey],
-              kinds: [30000],
-              limit: 10
+              kinds: [30000]
             }
           ];
           try {
@@ -102,8 +101,7 @@ export class ClientManager {
       },
       {
         authors: [this.core.activePubkey],
-        kinds: [30000, 30004],
-        limit: 10
+        kinds: [30000, 30004]
       }
     ];
 
@@ -179,11 +177,21 @@ export class ClientManager {
         ws.onopen = () => {
           try { ws.send(JSON.stringify(sub)); } catch (_) {}
         };
-        ws.onmessage = (e) => this.core.handleRelayMessage(e.data);
+        ws.onmessage = (e) => {
+          this.core.handleRelayMessage(e.data);
+          try {
+            const data = JSON.parse(e.data);
+            if (data[0] === 'EOSE' && data[1] === subId) {
+              try { ws.send(JSON.stringify(['CLOSE', subId])); } catch (_) {}
+              ws.close();
+            }
+          } catch (_) {}
+        };
         tempClients.push(ws);
       } catch (_) {}
     });
 
+    // Failsafe timeout: 30 seconds instead of 5
     setTimeout(() => {
       this.core.wsClients.forEach((ws: WebSocket | null) => {
         if (ws && ws.readyState === WebSocket.OPEN) {
@@ -198,7 +206,7 @@ export class ClientManager {
           ws.close();
         } catch (_) {}
       });
-    }, 5000);
+    }, 30000);
   }
 
   public fetchUserFollowLists(pubkeys: string[]) {
