@@ -170,9 +170,11 @@ export default function App() {
     const now = Date.now();
     const isLibrary = activeTab === 'library';
     
-    // Simple 5-second throttle during scan to keep CPU cool
+    // Simple 5-second throttle during scan, but bypass for the very first load
     const throttleTime = isScanning ? 5000 : 1000;
-    if (now - lastStatsUpdateRef.current < throttleTime) return;
+    const isInitialLoad = lastStatsUpdateRef.current === 0 && tracks.length > 0;
+    
+    if (!isInitialLoad && (now - lastStatsUpdateRef.current < throttleTime)) return;
 
     const pubkey = viewingPubkey || userProfile?.pubkey;
     

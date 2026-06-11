@@ -147,37 +147,40 @@ export function useNostrStore(
   
   const albumsRef = useRef<AlbumGroup[]>([]);
   const trackGroupsRef = useRef<TrackGroup[]>([]);
-  
+  const isDbLoadedRef = useRef<boolean>(false);
+
+  // Trigger full grouping rebuild when identity or settings change
+  useEffect(() => {
+    if (!isDbLoadedRef.current) return;
+    
+    const currentTracks = tracksRef.current;
+    const activePubkey = userProfile?.pubkey;
+    
+    // Re-calculate albums and groups for the new identity/settings context
+    const updatedAlbums = groupTracksIntoAlbums(currentTracks, connectionSettings.audioSettings, activePubkey);
+    const updatedGroups = groupTracksByVersion(currentTracks, connectionSettings.audioSettings, activePubkey);
+    
+    albumsRef.current = updatedAlbums;
+    trackGroupsRef.current = updatedGroups;
+    
+    setTracksState([...currentTracks]); // Force refresh to trigger stats re-calc in App.tsx
+    setAlbums(updatedAlbums);
+  }, [userProfile?.pubkey, connectionSettings.audioSettings]);
+
   const mergeWorkerRef = useRef<Worker | null>(null);
   const isWorkerBusyRef = useRef<boolean>(false);
   const pendingWorkerBatchRef = useRef<Track[]>([]);
 
-  // Track settings for incremental reset
-  const lastSettingsRef = useRef<string>('');
-  const lastPubkeyRef = useRef<string | undefined>(undefined);
   const lastFullFlushRef = useRef<number>(0);
 
   const flushBatchUpdates = useCallback(() => {
     const isHidden = document.visibilityState === 'hidden';
-    const shouldThrottle = isPlaying || isHidden;
     const now = Math.floor(Date.now() / 1000);
 
-    // Clean up expired statuses
-    setUserStatuses(prev => {
-      let changed = false;
-      const updated = { ...prev };
-      Object.keys(updated).forEach(pk => {
-        const status = updated[pk];
-        const isExpired = (status.expiration && status.expiration < now) || 
-                          (!status.expiration && (now - status.createdAt) > 1800);
-        if (isExpired) {
-          delete updated[pk];
-          changed = true;
-        }
-      });
-      return changed ? updated : prev;
-    });
+    // DB LOCK: Prevent relay flushes until local DB is loaded to avoid race conditions or overwriting
+    if (!isDbLoadedRef.current) return;
 
+    // Simple 5-second throttle during scan, but bypass for high-volume flushes
     const pendingCount = 
       pendingTracksRef.current.length +
       pendingPlaylistsRef.current.length +
@@ -189,20 +192,10 @@ export function useNostrStore(
 
     if (pendingCount === 0) return;
 
+    const shouldThrottle = isScanning || isPlaying || isHidden;
     if (shouldThrottle && pendingCount < 2000 && !isHidden) return;
 
     const activePubkey = userProfile?.pubkey;
-    const settingsKey = JSON.stringify(connectionSettings.audioSettings || {});
-    
-    // Check if we need to force a full rebuild due to settings/profile changes
-    const forceFullRebuild = activePubkey !== lastPubkeyRef.current || settingsKey !== lastSettingsRef.current;
-    if (forceFullRebuild) {
-      lastPubkeyRef.current = activePubkey;
-      lastSettingsRef.current = settingsKey;
-      albumsRef.current = [];
-      trackGroupsRef.current = [];
-    }
-
     const mode = connectionSettings.cacheMode || 'all';
 
     // Process Follows
@@ -423,10 +416,10 @@ export function useNostrStore(
     isAppDataInitializedRef.current = true;
 
     const initialize = async () => {
-      // Version Check
-      const lastVersion = localStorage.getItem('gruuv_cache_version');
-      if (lastVersion !== CACHE_VERSION.toString()) {
-        await clearMetadataCache();
+      // Version Check & Migration
+      const currentCacheVersion = parseInt(localStorage.getItem('gruuv_cache_version') || '0');
+      if (currentCacheVersion < CACHE_VERSION) {
+        console.log(`[DB] Cache version mismatch (${currentCacheVersion} < ${CACHE_VERSION}). Resetting local cache...`);
         localStorage.removeItem('gruuv_has_run_before');
         localStorage.removeItem('gruuv_last_sync_timestamp');
         localStorage.setItem('gruuv_cache_version', CACHE_VERSION.toString());
@@ -438,11 +431,11 @@ export function useNostrStore(
       const [cachedTracks, cachedPlaylists, cachedProfiles] = await Promise.all([getAllTracks(), getAllPlaylists(), getAllProfiles()]);
       const activePubkey = userProfile?.pubkey;
       
-      // Fast-path for initial load: assumes DB is mostly valid, just needs one pass merge
-      let currentTracks = mergeTrackBatches(cachedTracks, [], activePubkey);
-      
-      if (currentTracks.length > 0) {
-        const sorted = currentTracks.sort((a, b) => b.createdAt - a.createdAt);
+      if (cachedTracks.length > 0) {
+        // Fast-path for initial load: assumes DB is mostly valid, just needs one pass merge
+        const initialMerged = mergeTrackBatches(cachedTracks, [], activePubkey);
+        const sorted = initialMerged.sort((a, b) => b.createdAt - a.createdAt);
+        
         setTracksState(sorted);
         tracksRef.current = sorted;
         
@@ -457,12 +450,16 @@ export function useNostrStore(
         const maxTs = Math.max(...sorted.map(t => t.createdAt));
         if (maxTs > 0) nostrClient.setLastKnownTimestamp(maxTs);
       }
+
       if (cachedPlaylists.length > 0) setPlaylists(cachedPlaylists);
       if (cachedProfiles.length > 0) {
         const profileMap: Record<string, NostrProfile> = {};
-        cachedProfiles.forEach(p => profileMap[p.pubkey] = p);
+        cachedProfiles.forEach(p => { if (p.pubkey) profileMap[p.pubkey] = p; });
         setProfiles(prev => ({ ...profileMap, ...prev }));
       }
+
+      // Mark DB as loaded to release the flush lock
+      isDbLoadedRef.current = true;
 
       // App is now ready for basic interaction
       setIsAppInitializing(false);
@@ -494,13 +491,10 @@ export function useNostrStore(
       nostrClient.registerProfileCallback((u) => { if (u.pubkey) { pendingProfilesRef.current[u.pubkey] = u as NostrProfile; scheduleBatchUpdate(); } });
 
       nostrClient.connect();
-
-      const feed = nostrClient.getLocalTracksFeed();
-      if (feed.length > 0) setTracks(feed);
     };
 
     initialize();
-  }, [userProfile?.pubkey, scheduleBatchUpdate]);
+  }, []);
 
   // Task Management
   const updateTask = useCallback((taskId: string, updates: Partial<ActivityTask>) => {

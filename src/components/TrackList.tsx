@@ -151,10 +151,11 @@ const TrackList = memo(function TrackList({
         let displayBestVersion = album.bestVersion;
 
         if (activeFormat) {
-          // Filter by the selected format
-          albumTracksForGroup = album.tracks.filter(t => 
-            normalizeFormat(t.format || '').toUpperCase() === activeFormat
-          );
+          // Filter by the selected format, ensuring UNKNOWN handles empty strings correctly
+          albumTracksForGroup = album.tracks.filter(t => {
+            const trackFormat = normalizeFormat(t.format || '').toUpperCase() || 'UNKNOWN';
+            return trackFormat === activeFormat;
+          });
           if (albumTracksForGroup.length > 0) {
             displayBestVersion = albumTracksForGroup[0];
           }
@@ -387,7 +388,8 @@ const TrackList = memo(function TrackList({
                               <p className="px-3 py-1 text-[8px] font-black text-zinc-500 uppercase tracking-widest border-b border-white/5 mb-1">Available Versions</p>
                               {group.versions.map(v => {
                                 const albumKey = `${group.title}-${group.artist}`;
-                                const isSelected = selectedVersions[albumKey] === v.id || (!selectedVersions[albumKey] && v.id === normalizeFormat(group.bestVersion!.format || '').toUpperCase());
+                                const currentBestFormat = normalizeFormat(group.bestVersion!.format || '').toUpperCase() || 'UNKNOWN';
+                                const isSelected = selectedVersions[albumKey] === v.id || (!selectedVersions[albumKey] && v.id === currentBestFormat);
                                 return (
                                   <button
                                     key={v.id}

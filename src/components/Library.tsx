@@ -343,27 +343,18 @@ const LibraryView = memo(function LibraryView({
   const filteredTracks = useMemo(() => {
     if (activeTab !== 'tracks' && !selectedAlbum && !selectedArtist) return [];
     
-    // CASE 1: Specific Album View - Use pre-calculated grouping from worker
+    // CASE 1: Specific Album View - Pass ALL tracks to allow TrackList to handle version selection
     if (selectedAlbum && currentAlbumGroup) {
-      // If a specific version isn't selected, show the "best" tracks (pre-deduplicated by worker)
-      if (!selectedVersion) return currentAlbumGroup.bestTracks;
-
-      // If a specific version IS selected, show exactly that uploader's tracks
-      const [selPubkey, selFormat] = selectedVersion.split(':');
-      return currentAlbumGroup.tracks.filter(t => {
-        const trackFormat = (normalizeFormat(t.format || '').toUpperCase() || 'UNKNOWN');
-        return t.pubkey === selPubkey && trackFormat === selFormat;
-      });
+      return currentAlbumGroup.tracks;
     }
 
-    // CASE 2: Artist Profile View - Use pre-calculated groups from the worker
+    // CASE 2: Artist Profile View - Pass ALL tracks for ALL albums to allow TrackList to handle version selection
     if (selectedArtist && !selectedAlbum) {
       const query = selectedArtist.toLowerCase().trim();
       
       // 1. Gather all tracks from albums explicitly assigned to this artist by the worker
-      // This is the absolute source of truth for compilations and Album Artists.
       const artistAlbums = searchFilteredAlbums.filter(a => (a.artist || '').toLowerCase().trim() === query);
-      const albumTracks = artistAlbums.flatMap(a => a.bestTracks);
+      const albumTracks = artistAlbums.flatMap(a => a.tracks);
 
       // 2. Gather featured tracks (where they aren't the Album Artist)
       const featuredTracks = searchFilteredTracks.filter(t => {
@@ -421,16 +412,6 @@ const LibraryView = memo(function LibraryView({
   const albumVersions = useMemo(() => {
     return currentAlbumGroup?.versions || [];
   }, [currentAlbumGroup]);
-
-  const effectiveBestVersion = useMemo(() => {
-    if (!selectedAlbum || !currentAlbumGroup) return null;
-    const defaultV = currentAlbumGroup.bestVersion;
-    if (!selectedVersion) return defaultV;
-    const [selPubkey, selFormat] = selectedVersion.split(':');
-    return currentAlbumGroup.tracks.find(t => 
-      t.pubkey === selPubkey && normalizeFormat(t.format || '').toUpperCase() === selFormat
-    ) || defaultV;
-  }, [currentAlbumGroup, selectedVersion, selectedAlbum]);
 
   const currentHeroAlbum = useMemo(() => {
     if (!selectedAlbum) return null;
