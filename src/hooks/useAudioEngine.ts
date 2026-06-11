@@ -211,6 +211,16 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     }
   }, [queue, getNextTrackIndex, loadAndPlayIndex, authorityMode, isLive, setIsLive]);
 
+  const skipNextRef = useRef(skipNext);
+  useEffect(() => {
+    skipNextRef.current = skipNext;
+  }, [skipNext]);
+
+  const authorityModeRef = useRef(authorityMode);
+  useEffect(() => {
+    authorityModeRef.current = authorityMode;
+  }, [authorityMode]);
+
   const skipPrevious = useCallback(() => {
     if (authorityMode === 'guest') return;
     if (queue.length === 0 || currentIndex === -1) return;
@@ -564,8 +574,8 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
         
         // Brief delay before skipping to avoid rapid-fire error loops
         setTimeout(() => {
-          if (authorityMode === 'local') {
-            skipNext();
+          if (authorityModeRef.current === 'local') {
+            skipNextRef.current();
           }
         }, 2000);
       }
