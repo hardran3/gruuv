@@ -240,19 +240,20 @@ export default function App() {
     const library = new Set<string>();
     const community = new Set<string>();
     const activePubkey = userProfile?.pubkey;
+    const communitySet = new Set(communityPubkeys || []);
 
     tracks.forEach(t => {
       if (t.deleted) return;
       const key = t.sha256 || t.id;
       if (activePubkey && (t.pubkey === activePubkey || (t.seenPubkeys && t.seenPubkeys.includes(activePubkey)))) {
         library.add(key);
-      } else {
+      } else if (communitySet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.some(pk => communitySet.has(pk)))) {
         community.add(key);
       }
     });
 
     return { library, community };
-  }, [tracks, userProfile?.pubkey]);
+  }, [tracks, userProfile?.pubkey, communityPubkeys]);
 
   const libraryPresence = presenceSets.library;
   const communityPresence = presenceSets.community;
