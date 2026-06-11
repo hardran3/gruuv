@@ -341,7 +341,7 @@ const SocialFeed = memo(function SocialFeed({
               <div>
                 <h3 className="text-lg font-black text-white uppercase tracking-tight mb-2">Curate your Profile</h3>
                 <p className="text-zinc-400 text-sm leading-relaxed">
-                  Found something you love? Use the <span className="text-white font-bold">Pin to Library</span> menu entry on any track to add it to your profile. This makes the music you discover more visible across the network for others to find.
+                  Found something you love? Use the <span className="text-white font-bold">Pin to Profile</span> menu entry on any track to add it to your profile. This makes the music you discover more visible across the network for others to find.
                 </p>
               </div>
             </div>
