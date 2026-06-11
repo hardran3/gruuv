@@ -11,7 +11,10 @@ import { getAllTracks, getTracksBySHA256 } from '../utils/db';
 
 export type AuthorityMode = 'local' | 'guest';
 
-const getPlayableUrl = (track: Track): string => {
+const getAllTrackSources = (track: Track): string[] => {
+  const sources = new Set<string>();
+  
+  // Add primary URL if it's not a broken/foreign blob
   const isForeignBlob = (url: string): boolean => {
     if (url.startsWith('blob:')) {
       try {
@@ -25,17 +28,19 @@ const getPlayableUrl = (track: Track): string => {
   };
 
   if (!isForeignBlob(track.url)) {
-    return track.url;
+    sources.add(track.url);
   }
 
-  if (track.fallbackUrls && track.fallbackUrls.length > 0) {
-    const httpFallback = track.fallbackUrls.find(url => url.startsWith('http') && !url.startsWith('blob:'));
-    if (httpFallback) {
-      return httpFallback;
-    }
+  if (track.fallbackUrls) {
+    track.fallbackUrls.forEach(url => {
+      if (!isForeignBlob(url)) sources.add(url);
+    });
   }
 
-  return track.url;
+  // Final fallback: even if it's a foreign blob, add it as a last resort
+  if (sources.size === 0) sources.add(track.url);
+  
+  return Array.from(sources);
 };
 
 export function useAudioEngine(userProfile: NostrProfile | null) {
@@ -92,6 +97,7 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
   // Refs for tracking background mirroring and current track state
   const mirrorAttemptsRef = useRef<Set<string>>(new Set());
   const currentTrackRef = useRef<Track | null>(null);
+  const currentMirrorIndexRef = useRef<number>(0);
 
   // Refs for audio elements and preloading
   const audioRef = useRef<HTMLAudioElement>(new Audio());
@@ -110,18 +116,23 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
 
   // --- Callbacks (Defined first to avoid ReferenceErrors in Effects) ---
 
-  const loadTrackSource = useCallback(async (track: Track) => {
+  const loadTrackSource = useCallback(async (track: Track, mirrorIndex?: number) => {
     if (!audioRef.current) return;
+    
+    const sources = getAllTrackSources(track);
+    const useIndex = (mirrorIndex !== undefined && mirrorIndex < sources.length) ? mirrorIndex : 0;
     
     // Synchronously update the ref so event listeners (play, pause, etc) have immediate access to the new track
     currentTrackRef.current = track;
+    currentMirrorIndexRef.current = useIndex;
     hasPreBufferedRef.current = false;
     
     if (blobUrlCacheRef.current) {
       URL.revokeObjectURL(blobUrlCacheRef.current);
       blobUrlCacheRef.current = null;
     }
-    const playableUrl = getPlayableUrl(track);
+
+    const playableUrl = sources[useIndex];
     try {
       audioRef.current.src = playableUrl;
     } catch (e) {
@@ -165,7 +176,9 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
     const nextTrack = queue[nextIndex];
     if (!nextTrack) return;
 
-    const nextTrackUrl = getPlayableUrl(nextTrack);
+    const sources = getAllTrackSources(nextTrack);
+    const nextTrackUrl = sources[0]; // Always pre-buffer the primary source
+
     try {
       if (preloadAudioRef.current.src !== nextTrackUrl) {
         preloadAudioRef.current.src = nextTrackUrl;
@@ -521,15 +534,36 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
 
     const handleAudioError = (e: any) => {
       const audio = audioRef.current;
-      if (audio && audio.error?.code === 4 && audio.crossOrigin === 'anonymous') {
-        console.warn('[Playback] CORS error detected. Retrying...');
-        const currentSrc = audio.src;
+      const track = currentTrackRef.current;
+      if (!audio || !track) return;
+
+      const sources = getAllTrackSources(track);
+      
+      // If we have more sources to try...
+      if (currentMirrorIndexRef.current < sources.length - 1) {
+        const nextIndex = currentMirrorIndexRef.current + 1;
+        console.warn(`[Playback] Source failed (Code: ${audio.error?.code}). Trying mirror #${nextIndex} for "${track.title}"...`);
+        
         const currentTime = audio.currentTime;
-        audio.crossOrigin = null; 
-        audio.src = currentSrc;
-        audio.load();
-        audio.currentTime = currentTime;
-        audio.play().catch(_ => {});
+        // Load the next source but preserve the current position for a gapless feel
+        loadTrackSource(track, nextIndex).then(() => {
+          audio.currentTime = currentTime;
+          if (isPlayingRef.current) {
+            audio.play().catch(err => console.error("[Playback] Fallback play failed:", err));
+          }
+        });
+      } else {
+        // No mirrors left
+        console.error(`[Playback] All sources failed for "${track.title}". Skipping to next track.`);
+        setIsPlaying(false);
+        isPlayingRef.current = false;
+        
+        // Brief delay before skipping to avoid rapid-fire error loops
+        setTimeout(() => {
+          if (authorityMode === 'local') {
+            skipNext();
+          }
+        }, 2000);
       }
     };
 

@@ -122,6 +122,10 @@ export default function App() {
     activeTasks,
     globalFollows,
     followersCount,
+    libraryPresence,
+    communityPresence,
+    networkStats,
+    libraryStats,
     isAppInitializing,
     isInitialSync,
     ingestedCount,
@@ -176,35 +180,10 @@ export default function App() {
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
   const [activeLiveRoom, setActiveLiveRoom] = useState<LiveRoom | null>(null);
 
-  // High-speed O(1) lookup sets for library and community presence badges
-  const presenceSets = useMemo(() => {
-    const library = new Set<string>();
-    const community = new Set<string>();
-    
-    const myPubkey = userProfile?.pubkey;
-    const communitySet = new Set(communityPubkeys);
-
-    tracks.forEach(t => {
-      // Personal Library check
-      const isMine = myPubkey && (t.pubkey === myPubkey || (t.seenPubkeys && t.seenPubkeys.includes(myPubkey)));
-      if (isMine) {
-        if (t.sha256) library.add(t.sha256);
-        if (t.dTag && t.pubkey) library.add(`36787:${t.pubkey}:${t.dTag}`);
-      } else if (communityPubkeys.length > 0) {
-        // Community Library check (only if not already in personal)
-        const isCommunity = communitySet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.some(pk => communitySet.has(pk)));
-        if (isCommunity) {
-          if (t.sha256) community.add(t.sha256);
-          if (t.dTag && t.pubkey) community.add(`36787:${t.pubkey}:${t.dTag}`);
-        }
-      }
-    });
-
-    return { library, community };
-  }, [tracks, userProfile?.pubkey, communityPubkeys]);
-
-  const libraryPresence = presenceSets.library;
-  const communityPresence = presenceSets.community;
+  // Use pre-calculated stats from store, adding dynamic label based on current tab
+  const stats = useMemo(() => {
+    return activeTab === 'library' ? libraryStats : networkStats;
+  }, [networkStats, libraryStats, activeTab]);
 
   useEffect(() => {
     conversionWorkerRef.current = new Worker(new URL('./workers/upload.worker.ts', import.meta.url));
@@ -224,86 +203,6 @@ export default function App() {
     };
     // removal of redundant popstate handling
   }, []);
-
-  // Real-time stats that match the list perfectly
-  const [headerStats, setHeaderStats] = useState({ label: '', numTracks: 0, durationStr: '0m', uniqueArtists: 0, sizeStr: '0 MB' });
-  const lastStatsUpdateRef = useRef<number>(0);
-
-  // Sync header stats with tracks, throttled during scans for performance
-  useEffect(() => {
-    const now = Date.now();
-    const isLibrary = activeTab === 'library';
-    
-    // CRITICAL: Strict throttling during active scans to prevent UI freeze
-    // 2s during scan, 500ms otherwise
-    const throttleTime = isScanning ? 2000 : 500;
-    
-    if (now - lastStatsUpdateRef.current < throttleTime) return;
-
-    const pubkey = viewingPubkey || userProfile?.pubkey;
-    
-    let targetTracks: Track[] = [];
-    if (isLibrary) {
-      let targetPubkeys: string[] = [];
-      if (viewingPubkey) {
-        targetPubkeys = [viewingPubkey];
-      } else {
-        if (libraryMode === 'personal') {
-          targetPubkeys = pubkey ? [pubkey] : [];
-        } else {
-          targetPubkeys = pubkey ? [pubkey, ...(communityPubkeys || [])] : [];
-        }
-      }
-      
-      const targetSet = new Set(targetPubkeys);
-      targetTracks = targetPubkeys.length > 0
-        ? tracks.filter(t => !t.deleted && (targetSet.has(t.pubkey) || (t.seenPubkeys && t.seenPubkeys.some(pk => targetSet.has(pk)))))
-        : [];
-    } else {
-      targetTracks = tracks.filter(t => !t.deleted);
-    }
-
-    // Deduplicate tracks by content before calculating stats
-    const trackGroups = groupTracksByVersion(targetTracks, connectionSettings.audioSettings, userProfile?.pubkey);
-    const deduplicatedTracks = trackGroups.map(g => g.bestVersion);
-
-    const numTracks = deduplicatedTracks.length;
-    const totalDuration = deduplicatedTracks.reduce((sum, t) => sum + (t.duration || 0), 0);
-    const uniqueArtists = new Set(deduplicatedTracks.map(t => t.artist).filter(Boolean)).size;
-    const totalSize = deduplicatedTracks.reduce((sum, t) => sum + (t.size || 0), 0);
-
-    // Format duration
-    let durationStr = '0m';
-    if (totalDuration > 0) {
-      const hrs = Math.floor(totalDuration / 3600);
-      const mins = Math.floor((totalDuration % 3600) / 60);
-      durationStr = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
-    }
-
-    // Format size
-    let sizeStr = '0 MB';
-    if (totalSize > 0) {
-      const gb = totalSize / (1024 * 1024 * 1024);
-      if (gb >= 0.1) {
-        sizeStr = `${gb.toFixed(2)} GB`;
-      } else {
-        const mb = totalSize / (1024 * 1024);
-        sizeStr = `${mb.toFixed(1)} MB`;
-      }
-    }
-
-    setHeaderStats({
-      label: isLibrary ? 'Library Size' : 'Network Size',
-      numTracks,
-      durationStr,
-      uniqueArtists,
-      sizeStr
-    });
-    lastStatsUpdateRef.current = now;
-  }, [tracks, isScanning, activeTab, viewingPubkey, userProfile?.pubkey, libraryMode, communityPubkeys, connectionSettings.audioSettings]);
-
-  // Use headerStats instead of useMemo to avoid blocking the render loop
-  const stats = headerStats;
 
   // Sync active user profile with the Nostr Client connection settings
   useEffect(() => {
