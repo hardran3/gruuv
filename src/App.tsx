@@ -118,7 +118,6 @@ export default function App() {
     userStatuses,
     statusHistory,
     albums,
-    topTracks,
     activeTasks,
     globalFollows,
     followersCount,
@@ -1772,7 +1771,6 @@ export default function App() {
                 <SocialFeed
                   isActive={activeTab === 'discover'}
                   tracks={tracks}
-                  topTracks={topTracks}
                   userStatuses={userStatuses}
                   statusHistory={statusHistory}
                   currentTrack={currentTrack}

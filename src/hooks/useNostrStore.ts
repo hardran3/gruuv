@@ -44,7 +44,6 @@ export function useNostrStore(
   const [userStatuses, setUserStatuses] = useState<Record<string, UserStatus>>({});
   const [statusHistory, setStatusHistory] = useState<UserStatus[]>([]);
   const [albums, setAlbums] = useState<AlbumGroup[]>([]);
-  const [topTracks, setTopTracks] = useState<Track[]>([]);
   const [activeTasks, setActiveTasks] = useState<ActivityTask[]>([]);
   const [isAppInitializing, setIsAppInitializing] = useState(true);
   const [liveStations, setLiveStations] = useState<Record<string, LiveRoom>>({});
@@ -312,7 +311,6 @@ export function useNostrStore(
       // Direct state updates (throttled by scheduleBatchUpdate)
       setTracksState(next);
       setAlbums(updatedAlbums);
-      setTopTracks(updatedGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
 
       const toCache = mode === 'all' ? batch : (mode === 'library' && activePubkey ? batch.filter(t => t.pubkey === activePubkey || (t.seenPubkeys && t.seenPubkeys.includes(activePubkey))) : []);
       if (toCache.length > 0) saveTracksBatch(toCache, activePubkey).catch(() => {});
@@ -455,7 +453,6 @@ export function useNostrStore(
         
         const trackGroups = groupTracksByVersion(sorted, connectionSettings.audioSettings, activePubkey);
         trackGroupsRef.current = trackGroups;
-        setTopTracks(trackGroups.map(tg => tg.bestVersion).filter(t => !t.deleted).sort((a, b) => (b.duplicatesCount || 1) - (a.duplicatesCount || 1)).slice(0, 50));
 
         const maxTs = Math.max(...sorted.map(t => t.createdAt));
         if (maxTs > 0) nostrClient.setLastKnownTimestamp(maxTs);
@@ -605,7 +602,6 @@ export function useNostrStore(
     userStatuses,
     statusHistory,
     albums,
-    topTracks,
     activeTasks,
     globalFollows,
     followersCount,
@@ -621,7 +617,6 @@ export function useNostrStore(
     setPlaylists,
     setProfiles,
     setAlbums,
-    setTopTracks,
     setIsScanning,
     setLibraryMode,
     setCommunityPubkeys,

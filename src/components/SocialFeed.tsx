@@ -11,7 +11,11 @@ import {
   Volume2,
   Users,
   CheckCircle2,
-  ListFilter
+  ListFilter,
+  Library,
+  Pin,
+  UploadCloud,
+  RefreshCw
 } from 'lucide-react';
 import { Track, NostrProfile, UserStatus } from '../types';
 import AlbumArt from './AlbumArt';
@@ -21,7 +25,6 @@ import AlbumCard from './AlbumCard';
 interface SocialFeedProps {
   isActive: boolean;
   tracks: Track[];
-  topTracks: Track[];
   userStatuses: Record<string, UserStatus>;
   statusHistory: UserStatus[];
   onTrackSelect: (track: Track) => void;
@@ -55,7 +58,6 @@ interface SocialFeedProps {
 const SocialFeed = memo(function SocialFeed({
   isActive,
   tracks,
-  topTracks = [],
   userStatuses,
   statusHistory,
   profiles,
@@ -102,8 +104,12 @@ const SocialFeed = memo(function SocialFeed({
 
   const [memberSortMode, setMemberSortMode] = useState<'library' | 'followers'>('library');
 
+  const filteredMemberPubkeys = useMemo(() => {
+    return activeUsersPubkeys.filter(pk => (trackCounts[pk] || 0) >= 2);
+  }, [activeUsersPubkeys, trackCounts]);
+
   const sortedMemberPubkeys = useMemo(() => {
-    return [...activeUsersPubkeys].sort((a, b) => {
+    return [...filteredMemberPubkeys].sort((a, b) => {
       const isLiveA = !!userStatuses[a];
       const isLiveB = !!userStatuses[b];
       
@@ -128,7 +134,7 @@ const SocialFeed = memo(function SocialFeed({
       const nameB = profiles[b]?.name || '';
       return nameA.localeCompare(nameB);
     });
-  }, [activeUsersPubkeys, userStatuses, followersCount, trackCounts, memberSortMode, profiles]);
+  }, [filteredMemberPubkeys, userStatuses, followersCount, trackCounts, memberSortMode, profiles]);
 
   const activityFeed = useMemo(() => {
     return statusHistory
@@ -325,54 +331,54 @@ const SocialFeed = memo(function SocialFeed({
           </section>
         )}
 
-
-
-        {/* Top Songs Leaderboard */}
-        {topTracks.length > 0 && (
-          <section className="space-y-6">
-            <div className="flex items-center gap-2 px-1">
-                <div className="p-2 bg-orange-500/10 rounded-lg">
-                  <Sparkle className="w-5 h-5 text-orange-500" />
-                </div>
-                <div>
-                  <h3 className="font-display font-black text-xl text-white tracking-tight">Top Network Tracks</h3>
-                  <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Global community reach leaderboard</p>
-                </div>
+        {/* Onboarding Cards: Show if Feed is empty */}
+        {activeStations.length === 0 && activityFeed.length === 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 py-6">
+            <div className="bg-[#16161E] p-6 rounded-3xl border border-white/5 space-y-6 shadow-xl relative overflow-hidden group">
+              <div className="absolute top-0 right-0 p-6 opacity-5 group-hover:opacity-10 transition-opacity">
+                <Library className="w-24 h-24 text-orange-500" />
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {topTracks.map((track, idx) => (
-                  <button
-                    key={track.id}
-                    onClick={() => onTrackSelect(track)}
-                    className="flex items-center gap-4 p-4 bg-[#16161E] rounded-2xl border border-white/5 hover:border-orange-500/20 transition-all group cursor-pointer text-left shadow-lg select-none"
-                  >
-                    <div className="w-6 text-center font-mono text-xs font-black text-zinc-600 group-hover:text-orange-500 transition-colors">
-                        {(idx + 1).toString().padStart(2, '0')}
-                    </div>
-                    <div className="relative shrink-0">
-                      <AlbumArt
-                        src={track.image}
-                        alt={track.title}
-                        className="w-12 h-12 rounded-xl object-cover border border-white/5 shadow-md"
-                      />
-                      <div className="absolute -top-2 -right-2 bg-orange-500 text-white text-[9px] font-black px-1.5 rounded-full border-2 border-[#16161E] min-w-[20px] h-[20px] flex items-center justify-center shadow-lg">
-                        {track.seenPubkeys ? new Set(track.seenPubkeys.filter(Boolean)).size : 1}
-                      </div>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <p className="text-sm font-bold text-zinc-100 truncate group-hover:text-orange-400 transition-colors">{track.title}</p>
-                          {libraryPresence && (libraryPresence.has(track.sha256 || '') || (track.dTag && libraryPresence.has(`36787:${track.pubkey}:${track.dTag}`)) || track.pubkey === userPubkey) && (
-                            <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" title="In Library" />
-                          )}
-                        </div>
-                        <p className="text-[11px] text-zinc-500 truncate mt-1 font-medium">{track.artist}</p>
-                    </div>
-                  </button>
-                ))}
+              <div className="p-3 bg-orange-500/10 rounded-2xl w-fit">
+                <UploadCloud className="w-6 h-6 text-orange-500" />
               </div>
-          </section>
+              <div>
+                <h3 className="text-lg font-black text-white uppercase tracking-tight mb-2">Build Your Collection</h3>
+                <p className="text-zinc-400 text-sm leading-relaxed">
+                  Start your decentralized library by uploading music. Use the <span className="text-white font-bold">Upload Track</span> button in the sidebar to add your local files to the network.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-[#16161E] p-6 rounded-3xl border border-white/5 space-y-6 shadow-xl relative overflow-hidden group">
+              <div className="absolute top-0 right-0 p-6 opacity-5 group-hover:opacity-10 transition-opacity">
+                <RefreshCw className="w-24 h-24 text-orange-500" />
+              </div>
+              <div className="p-3 bg-orange-500/10 rounded-2xl w-fit">
+                <RefreshCw className="w-6 h-6 text-orange-500" />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-white uppercase tracking-tight mb-2">Import to Library</h3>
+                <p className="text-zinc-400 text-sm leading-relaxed">
+                  Easily copy tracks from other users to your own storage. Use the <span className="text-white font-bold">Import to Library</span> menu entry to clone a file to your server and add it to your collection.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-[#16161E] p-6 rounded-3xl border border-white/5 space-y-6 shadow-xl relative overflow-hidden group">
+              <div className="absolute top-0 right-0 p-6 opacity-5 group-hover:opacity-10 transition-opacity">
+                <Users className="w-24 h-24 text-orange-500" />
+              </div>
+              <div className="p-3 bg-orange-500/10 rounded-2xl w-fit">
+                <Pin className="w-6 h-6 text-orange-500" />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-white uppercase tracking-tight mb-2">Curate your Profile</h3>
+                <p className="text-zinc-400 text-sm leading-relaxed">
+                  Found something you love? Use the <span className="text-white font-bold">Pin to Library</span> menu entry on any track to add it to your profile. This makes the music you discover more visible across the network for others to find.
+                </p>
+              </div>
+            </div>
+          </div>
         )}
       </div>
 
@@ -391,7 +397,7 @@ const SocialFeed = memo(function SocialFeed({
                 </div>
               </div>
               <span className="text-[10px] font-black text-orange-500 bg-orange-500/10 px-2 py-0.5 rounded-lg border border-orange-500/20">
-                {activeUsersPubkeys.length}
+                {filteredMemberPubkeys.length}
               </span>
             </div>
 
@@ -490,7 +496,7 @@ const SocialFeed = memo(function SocialFeed({
                   </div>
                 );
               })}
-              {activeUsersPubkeys.length === 0 && (
+              {filteredMemberPubkeys.length === 0 && (
                 <div className="p-8 text-center space-y-3">
                   <Users className="w-8 h-8 text-zinc-700 mx-auto opacity-20" />
                   <p className="text-[11px] text-zinc-600 font-bold uppercase tracking-widest">No members found</p>
