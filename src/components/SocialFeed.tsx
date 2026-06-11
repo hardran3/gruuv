@@ -299,10 +299,9 @@ const SocialFeed = memo(function SocialFeed({
           </section>
         )}
 
-        {/* Onboarding Cards: Show if Feed is empty */}
-        {activeStations.length === 0 && activityFeed.length === 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 py-6">
-            <div className="bg-[#16161E] p-6 rounded-3xl border border-white/5 space-y-6 shadow-xl relative overflow-hidden group">
+        {/* Onboarding Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 py-6">
+          <div className="bg-[#16161E] p-6 rounded-3xl border border-white/5 space-y-6 shadow-xl relative overflow-hidden group">
               <div className="absolute top-0 right-0 p-6 opacity-5 group-hover:opacity-10 transition-opacity">
                 <Library className="w-24 h-24 text-orange-500" />
               </div>
@@ -347,7 +346,6 @@ const SocialFeed = memo(function SocialFeed({
               </div>
             </div>
           </div>
-        )}
       </div>
 
       {/* Right Column: Community Members Sidebar */}
