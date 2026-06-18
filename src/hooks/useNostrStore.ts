@@ -131,6 +131,86 @@ export function useNostrStore(
     setTracksState(prev => {
       const next = typeof newTracks === 'function' ? newTracks(prev) : newTracks;
       tracksRef.current = next;
+
+      // Update albums and trackGroups references to avoid stale track properties in grouped lists
+      const trackMap = new Map(next.map(t => [t.id, t]));
+      
+      const updateTrackArray = (arr: Track[]) => {
+        let changed = false;
+        const newArr = arr.map(t => {
+          const updated = trackMap.get(t.id);
+          if (updated && updated !== t) {
+            changed = true;
+            return updated;
+          }
+          return t;
+        });
+        return changed ? newArr : arr;
+      };
+
+      let albumsChanged = false;
+      const updatedAlbums = albumsRef.current.map(album => {
+        const nextTracks = updateTrackArray(album.tracks);
+        const nextBestTracks = updateTrackArray(album.bestTracks);
+        let nextBestVersion = album.bestVersion;
+        if (album.bestVersion) {
+          const updatedBV = trackMap.get(album.bestVersion.id);
+          if (updatedBV && updatedBV !== album.bestVersion) {
+            nextBestVersion = updatedBV;
+          }
+        }
+        
+        let versionsChanged = false;
+        const nextVersions = album.versions.map(v => {
+          const nextVTracks = updateTrackArray(v.tracks);
+          if (nextVTracks !== v.tracks) {
+            versionsChanged = true;
+            return { ...v, tracks: nextVTracks };
+          }
+          return v;
+        });
+
+        if (nextTracks !== album.tracks || nextBestTracks !== album.bestTracks || nextBestVersion !== album.bestVersion || versionsChanged) {
+          albumsChanged = true;
+          return {
+            ...album,
+            tracks: nextTracks,
+            bestTracks: nextBestTracks,
+            bestVersion: nextBestVersion,
+            versions: nextVersions
+          };
+        }
+        return album;
+      });
+
+      if (albumsChanged) {
+        albumsRef.current = updatedAlbums;
+        setAlbums(updatedAlbums);
+      }
+
+      let groupsChanged = false;
+      const updatedGroups = trackGroupsRef.current.map(group => {
+        const nextVersions = updateTrackArray(group.versions);
+        let nextBestVersion = group.bestVersion;
+        const updatedBV = trackMap.get(group.bestVersion.id);
+        if (updatedBV && updatedBV !== group.bestVersion) {
+          nextBestVersion = updatedBV;
+        }
+        if (nextVersions !== group.versions || nextBestVersion !== group.bestVersion) {
+          groupsChanged = true;
+          return {
+            ...group,
+            versions: nextVersions,
+            bestVersion: nextBestVersion
+          };
+        }
+        return group;
+      });
+
+      if (groupsChanged) {
+        trackGroupsRef.current = updatedGroups;
+      }
+
       return next;
     });
   }, []);
