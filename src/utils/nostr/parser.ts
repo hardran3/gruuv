@@ -1,10 +1,24 @@
 import * as nip19 from 'nostr-tools/nip19';
 import { Track, Playlist, NostrProfile, UserStatus, MusicalProfile, NostrRelay } from '../../types';
-import { sanitizeArtworkUrl } from './constants';
+import { sanitizeArtworkUrl, _localTracks } from './constants';
 import type { NostrBlossomManager } from './index';
 
 export class ParserManager {
+  private pendingLikes: Record<string, Array<{ id: string; pubkey: string }>> = {};
+  private ourLikedTrackIds: Set<string> = new Set();
+
   constructor(private core: NostrBlossomManager) {}
+
+  public handlePubkeyChange(pubkey: string) {
+    this.ourLikedTrackIds.clear();
+    _localTracks.forEach(track => {
+      const originallyLiked = track.userLiked;
+      track.userLiked = false;
+      if (originallyLiked && this.core.onTrackCallback) {
+        this.core.onTrackCallback(track);
+      }
+    });
+  }
 
   public handleRelayMessageImmediate(rawMessage: string) {
     try {
@@ -127,10 +141,106 @@ export class ParserManager {
             commentsCount: 0
           };
 
+          // Merge pending likes
+          const targetKeys = [track.id];
+          if (track.eventKind === 36787 && track.dTag) {
+            targetKeys.push(`36787:${track.pubkey}:${track.dTag}`);
+            targetKeys.push(id); // the raw event ID
+          }
+          if (track.seenEventIds) {
+            targetKeys.push(...track.seenEventIds);
+          }
+
+          const uniqueLikes = new Map<string, string>(); // likeEventId -> liking pubkey
+          if (track.likedEventIds) {
+            track.likedEventIds.forEach(likeId => {
+              uniqueLikes.set(likeId, '');
+            });
+          }
+
+          targetKeys.forEach(key => {
+            const pending = this.pendingLikes[key];
+            if (pending) {
+              pending.forEach(like => {
+                uniqueLikes.set(like.id, like.pubkey);
+              });
+              delete this.pendingLikes[key];
+            }
+          });
+
+          if (uniqueLikes.size > 0) {
+            track.likedEventIds = Array.from(uniqueLikes.keys());
+            track.likesCount = uniqueLikes.size;
+            
+            const activePubkey = this.core.activePubkey;
+            if (activePubkey) {
+              const likedByUs = Array.from(uniqueLikes.values()).some(pk => pk === activePubkey) ||
+                                this.ourLikedTrackIds.has(track.id) ||
+                                (track.dTag && this.ourLikedTrackIds.has(track.dTag)) ||
+                                this.ourLikedTrackIds.has(id) ||
+                                (track.dTag && this.ourLikedTrackIds.has(`36787:${track.pubkey}:${track.dTag}`));
+              if (likedByUs) {
+                track.userLiked = true;
+                this.ourLikedTrackIds.add(track.id);
+              }
+            }
+          }
+
           // Skip relay echo of events we just published — prevents duplicate merge/re-render
           if (this.core.recentlyPublishedIds.has(id)) return;
 
           if (this.core.onTrackCallback) this.core.onTrackCallback(track);
+        } else if (kind === 7) {
+          let targetId: string | undefined = undefined;
+          
+          const aTag = tags.find((t: string[]) => t[0] === 'a');
+          const eTag = tags.find((t: string[]) => t[0] === 'e');
+          
+          if (aTag && aTag[1]) {
+            targetId = aTag[1];
+          } else if (eTag && eTag[1]) {
+            targetId = eTag[1];
+          }
+          
+          if (targetId) {
+            const matchingTrack = _localTracks.find(t => {
+              if (t.id === targetId) return true;
+              if (t.seenEventIds?.includes(targetId!)) return true;
+              if (t.eventKind === 36787 && t.dTag) {
+                if (targetId === `36787:${t.pubkey}:${t.dTag}`) return true;
+              }
+              return false;
+            });
+            
+            if (matchingTrack) {
+              const likedEventIds = new Set(matchingTrack.likedEventIds || []);
+              if (!likedEventIds.has(id)) {
+                likedEventIds.add(id);
+                matchingTrack.likedEventIds = Array.from(likedEventIds);
+                matchingTrack.likesCount = likedEventIds.size;
+                
+                if (pubkey === this.core.activePubkey) {
+                  matchingTrack.userLiked = true;
+                  this.ourLikedTrackIds.add(matchingTrack.id);
+                }
+                
+                if (this.core.onTrackCallback) {
+                  this.core.onTrackCallback(matchingTrack);
+                }
+              }
+            } else {
+              if (!this.pendingLikes[targetId]) {
+                this.pendingLikes[targetId] = [];
+              }
+              if (!this.pendingLikes[targetId].some(l => l.id === id)) {
+                this.pendingLikes[targetId].push({ id, pubkey });
+              }
+              
+              if (pubkey === this.core.activePubkey) {
+                this.ourLikedTrackIds.add(targetId);
+              }
+            }
+          }
         } else if (kind === 34139) {
           const dTag = tags.find((t: string[]) => t[0] === 'd');
           if (!dTag) return;

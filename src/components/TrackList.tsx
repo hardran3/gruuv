@@ -548,7 +548,8 @@ const TrackList = memo(function TrackList({
             {/* Tracks List */}
             <div className="divide-y divide-zinc-900/40">
               {(() => {
-                const hasMultipleDiscs = group.tracks.some(t => t.discNumber && t.discNumber !== '1' && t.discNumber !== '1/1');
+                const isFullAlbum = !!heroAlbum || showAlbumHeaders;
+                const hasMultipleDiscs = isFullAlbum && group.tracks.some(t => t.discNumber && t.discNumber !== '1' && t.discNumber !== '1/1');
                 return group.tracks.map((track, idx) => {
                   const isCurrent = currentTrack?.id === track.id;
                   const currentDisc = track.discNumber || '1';
@@ -609,16 +610,26 @@ const TrackList = memo(function TrackList({
                         <div className="text-zinc-400 text-xs truncate text-left hidden lg:block">{!heroAlbum && track.album}</div>
 
                         <div className="flex items-center justify-end gap-3">
-                          <div className="relative flex items-center justify-end min-w-[64px] h-8">
-                            <div className="absolute right-0 flex items-center gap-2.5 opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto transition-opacity duration-150">
-                              <button onClick={(e) => { e.stopPropagation(); onLike(track.id); }} className="p-1 rounded text-zinc-500 hover:text-rose-500 hover:bg-zinc-800 transition-colors cursor-pointer border-none bg-transparent"><Heart className="w-3.5 h-3.5" /></button>
-                            </div>
-                            <span className="text-xs text-zinc-500 font-mono group-hover:opacity-0 transition-opacity duration-150 select-none">{formatDuration(track.duration)}</span>
+                          <div className="flex items-center justify-end gap-3 h-8">
+                            <button
+                              onClick={(e) => { e.stopPropagation(); onLike(track.id); }}
+                              className={`p-3 -m-2 rounded transition-all cursor-pointer border-none bg-transparent flex items-center gap-1 pointer-events-auto ${
+                                track.userLiked
+                                  ? 'text-rose-500'
+                                  : 'text-zinc-500 hover:text-rose-500 hover:bg-zinc-800'
+                              }`}
+                            >
+                              <Heart className={`w-4 h-4 pointer-events-none ${track.userLiked ? 'fill-current' : ''}`} />
+                              {(track.likesCount || 0) > 0 && <span className="text-[10px] font-bold font-mono pointer-events-none">{track.likesCount}</span>}
+                            </button>
+                            <span className="text-xs text-zinc-500 font-mono select-none pl-1">
+                              {formatDuration(track.duration)}
+                            </span>
                           </div>
 
                           <div className="relative">
-                            <button onClick={(e) => { e.stopPropagation(); setActiveMenuId(activeMenuId === track.id ? null : track.id); }} className="p-1 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 rounded cursor-pointer transition-colors border-none bg-transparent">
-                              <MoreVertical className="w-4 h-4" />
+                            <button onClick={(e) => { e.stopPropagation(); setActiveMenuId(activeMenuId === track.id ? null : track.id); }} className="p-1 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 rounded cursor-pointer transition-colors border-none bg-transparent pointer-events-auto">
+                              <MoreVertical className="w-4 h-4 pointer-events-none" />
                             </button>
                             {activeMenuId === track.id && (
                               <div className={`absolute right-0 w-48 bg-[#1C1C26] border border-white/10 rounded-xl shadow-2xl p-1 z-50 text-left ${ (idx > (group.tracks.length - 5) && totalTracks > 10) ? 'bottom-6' : 'top-6' }`}>

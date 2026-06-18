@@ -67,6 +67,7 @@ function getDB(): Promise<IDBDatabase> {
 function getMergedTrack(existing: Track, incoming: Track, currentPubkey?: string): Track {
   const ids = new Set([...(existing.seenEventIds || [existing.id]), ...(incoming.seenEventIds || [incoming.id])].filter(Boolean));
   const pubkeys = new Set([...(existing.seenPubkeys || [existing.pubkey]), ...(incoming.seenPubkeys || [incoming.pubkey])].filter(Boolean));
+  const likedEventIds = new Set([...(existing.likedEventIds || []), ...(incoming.likedEventIds || [])]);
   
   const weOwnExisting = currentPubkey && existing.pubkey === currentPubkey;
   const weOwnIncoming = currentPubkey && incoming.pubkey === currentPubkey;
@@ -101,12 +102,22 @@ function getMergedTrack(existing: Track, incoming: Track, currentPubkey?: string
     isDeleted = existing.deleted && incoming.deleted;
   }
 
+  const likesCount = Math.max(existing.likesCount || 0, incoming.likesCount || 0, likedEventIds.size);
+  const zapsCount = Math.max(existing.zapsCount || 0, incoming.zapsCount || 0);
+  const commentsCount = Math.max(existing.commentsCount || 0, incoming.commentsCount || 0);
+  const userLiked = existing.userLiked || incoming.userLiked;
+
   return {
     ...base,
     deleted: isDeleted,
     seenEventIds: Array.from(ids),
     seenPubkeys: Array.from(pubkeys),
-    duplicatesCount: pubkeys.size > 1 ? pubkeys.size : undefined
+    duplicatesCount: pubkeys.size > 1 ? pubkeys.size : undefined,
+    likedEventIds: likedEventIds.size > 0 ? Array.from(likedEventIds) : undefined,
+    likesCount,
+    zapsCount,
+    commentsCount,
+    userLiked
   };
 }
 

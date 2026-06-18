@@ -226,6 +226,7 @@ export class NostrBlossomManager {
     this.communityList = [];
     this.lastCommunityListUpdate = 0;
     localStorage.removeItem('gruuv_active_profile');
+    this.parser.handlePubkeyChange('');
     this.reconnectAll();
   }
 
@@ -271,6 +272,7 @@ export class NostrBlossomManager {
     }
     
     console.log('Nostr client active pubkey set to:', pubkey);
+    this.parser.handlePubkeyChange(pubkey);
     this.client.subscribeToUserProfileData();
     
     this.wsClients.forEach((ws: WebSocket | null) => {
@@ -437,7 +439,7 @@ export class NostrBlossomManager {
   public addComment(t: string, c: string, p: NostrProfile) { return this.publish.addComment(t, c, p); }
   public zapArtist(t: string, a: number, c: string, p: NostrProfile) { return this.publish.zapArtist(t, a, c, p); }
   public getZaps(t: string) { return this.publish.getZaps(t); }
-  public likeTrack(t: string) { return this.publish.likeTrack(t); }
+  public likeTrack(t: Track) { return this.publish.likeTrack(t); }
   public broadcastExistingTrack(t: Track, p: NostrProfile) { return this.publish.broadcastExistingTrack(t, p); }
   public retryBroadcast(t: any, p: NostrProfile) { return this.publish.retryBroadcast(t, p); }
 }

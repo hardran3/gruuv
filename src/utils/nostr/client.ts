@@ -34,11 +34,13 @@ export class ClientManager {
         }
 
         const tracksSub = ['REQ', 'gruuv_tracks', { kinds: [36787, 1063, 34139], '#t': ['gruuv', 'grooveblossom'], limit: 250 }];
+        const likesSub = ['REQ', 'gruuv_likes', { kinds: [7], '#k': ['36787', '1063'], limit: 500 }];
         const statusSub = ['REQ', 'gruuv_statuses', { kinds: [30315], '#d': ['music', 'general'], limit: 100 }];
         const liveDiscoverySub = ['REQ', 'gruuv_live_rooms', { kinds: [32401, 32402, 22402], '#t': ['gruuv-live-room'], limit: 100 }];
         const communitySub = ['REQ', 'gruuv_global_community', { kinds: [30000], '#d': ['gruuv community'], limit: 500 }];
 
         ws.send(JSON.stringify(tracksSub));
+        try { ws.send(JSON.stringify(likesSub)); } catch (_) {}
         try { ws.send(JSON.stringify(statusSub)); } catch (_) {}
         try { ws.send(JSON.stringify(liveDiscoverySub)); } catch (_) {}
         try { ws.send(JSON.stringify(communitySub)); } catch (_) {}
@@ -123,7 +125,7 @@ export class ClientManager {
       `user_music_${this.core.activePubkey.slice(0, 8)}`,
       {
         authors: [this.core.activePubkey],
-        kinds: [30004, 36787, 1063, 34139],
+        kinds: [30004, 36787, 1063, 34139, 7],
         limit: 200
       }
     ];
@@ -285,7 +287,7 @@ export class ClientManager {
       `user_music_${pubkey.slice(0, 8)}_${Math.random().toString(36).substr(2, 4)}`,
       {
         authors: [pubkey],
-        kinds: [30004, 36787, 1063, 34139],
+        kinds: [30004, 36787, 1063, 34139, 7],
         limit: 100
       }
     ];
@@ -509,6 +511,11 @@ export class ClientManager {
         kinds: [36787, 1063, 34139],
         '#t': ['gruuv', 'grooveblossom'],
         since: syncSince
+      },
+      {
+        kinds: [7],
+        '#k': ['36787', '1063'],
+        since: syncSince
       }
     ];
 
@@ -616,6 +623,11 @@ export class ClientManager {
             '#t': ['gruuv', 'grooveblossom'],
             until: currentUntil - 1,
             limit: 250
+          }, {
+            kinds: [7],
+            '#k': ['36787', '1063'],
+            until: currentUntil - 1,
+            limit: 250
           }]));
         };
 
@@ -715,6 +727,11 @@ export class ClientManager {
           ws.send(JSON.stringify(['REQ', subId, {
             kinds: [36787, 1063, 34139],
             '#t': ['gruuv', 'grooveblossom'],
+            until: currentUntil - 1,
+            limit: 250
+          }, {
+            kinds: [7],
+            '#k': ['36787', '1063'],
             until: currentUntil - 1,
             limit: 250
           }]));
@@ -851,6 +868,11 @@ export class ClientManager {
           '#t': ['gruuv', 'grooveblossom'],
           until: currentUntil - 1,
           limit: 250
+        }, {
+          kinds: [7],
+          '#k': ['36787', '1063'],
+          until: currentUntil - 1,
+          limit: 250
         }]));
       };
 
@@ -880,6 +902,10 @@ export class ClientManager {
       ws.send(JSON.stringify(['REQ', subId, {
         kinds: [36787, 1063, 34139],
         '#t': ['gruuv', 'grooveblossom'],
+        since
+      }, {
+        kinds: [7],
+        '#k': ['36787', '1063'],
         since
       }]));
     });

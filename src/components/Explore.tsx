@@ -12,7 +12,8 @@ import {
   Sparkle,
   ArrowLeft,
   Users,
-  Star
+  Star,
+  Heart
 } from 'lucide-react';
 import AlbumArt from './AlbumArt';
 import { Track, Playlist, NostrProfile } from '../types';
@@ -160,6 +161,13 @@ const Explore = memo(function Explore({
       .sort((a, b) => (albumToLatestStatus.get(b.id) || 0) - (albumToLatestStatus.get(a.id) || 0))
       .slice(0, cols);
   }, [albums, statusHistory, cols]);
+
+  const mostLikedSongs = useMemo(() => {
+    return [...tracks]
+      .filter(t => !t.deleted && (t.likesCount || 0) > 0)
+      .sort((a, b) => (b.likesCount || 0) - (a.likesCount || 0))
+      .slice(0, 10);
+  }, [tracks]);
 
   const recentArtists = useMemo(() => {
     if (albums.length === 0) return [];
@@ -437,6 +445,50 @@ const Explore = memo(function Explore({
             {nowPlayingAlbums.map((album) => (
               <AlbumCard key={`trending-${album.name}-${album.artist}`} album={album} isActive={Object.values(userStatuses).some(s => album.tracks.some(t => (s.links || []).includes(t.id) || (t.dTag && (s.links || []).includes(`36787:${t.pubkey}:${t.dTag}`)) || (t.sha256 && (s.links || []).includes(t.sha256))))} onPlay={onPlayAlbum || (() => {})} onQueue={onAddToQueue} onOpen={handleOpenAlbumLocal} onClone={onCloneAlbum} onCloneArtist={onCloneArtist} onEdit={onEditAlbum} onBroadcast={onBroadcastAlbum} onConvertFlac={onConvertFlac} userPubkey={userPubkey} onPinAlbum={onPinAlbum} isPinned={musicalProfile?.pinnedAlbums.some(pa => pa.title === album.name && pa.artist === album.artist)} onViewMetadata={onViewMetadata} libraryPresence={libraryPresence} communityPresence={communityPresence} />
             ))}
+          </div>
+        </section>
+      )}
+
+      {mostLikedSongs.length > 0 && (
+        <section className="space-y-5">
+          <div className="flex items-center gap-2 px-1">
+            <div className="p-2 bg-rose-500/10 rounded-lg"><Heart className="w-5 h-5 text-rose-500 fill-current" /></div>
+            <div>
+              <h3 className="font-display font-black text-xl text-white tracking-tight">Most Liked</h3>
+              <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">Songs with the most reaction likes on the network</p>
+            </div>
+          </div>
+          <div className="bg-[#12121A] rounded-2xl border border-white/5 shadow-2xl relative p-1">
+            <TrackList
+              tracks={mostLikedSongs}
+              currentTrack={currentTrack || null}
+              isPlaying={!!isPlaying}
+              preserveOrder={true}
+              onTrackSelect={onTrackSelect || (() => {})}
+              onPlayNext={onPlayNext || (() => {})}
+              onAddToQueue={onAddToQueue}
+              onLike={onLike || (() => {})}
+              onZapClick={onZapClick || (() => {})}
+              playlists={playlists}
+              onAddTrackToPlaylist={onAddTrackToPlaylist || (() => {})}
+              onCloneTrack={onCloneTrack}
+              onCloneAlbum={onCloneAlbum}
+              onCloneArtist={onCloneArtist}
+              onEditTrack={onViewMetadata}
+              onEditAlbum={onEditAlbum}
+              onViewMetadata={onViewMetadata}
+              onBroadcastTrack={onBroadcastTrack}
+              onBroadcastAlbum={onBroadcastAlbum}
+              onPlayAlbum={onPlayAlbum}
+              userPubkey={userPubkey}
+              showArtist={true}
+              showAlbum={true}
+              onPinAlbum={onPinAlbum}
+              onPinArtist={onPinArtist}
+              musicalProfile={musicalProfile}
+              libraryPresence={libraryPresence}
+              communityPresence={communityPresence}
+            />
           </div>
         </section>
       )}

@@ -24,6 +24,7 @@ export interface Track {
   createdAt: number; // timestamp in seconds
   zapsCount: number;
   likesCount: number;
+  userLiked?: boolean;
   commentsCount: number;
   genre?: string;
   trackNumber?: string;
@@ -35,6 +36,7 @@ export interface Track {
   duplicatesCount?: number;
   seenEventIds?: string[];
   seenPubkeys?: string[];
+  likedEventIds?: string[];
   lastPublishReport?: PublishReport;
   lastUploadReport?: UploadReport;
 }

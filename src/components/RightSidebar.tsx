@@ -25,6 +25,7 @@ interface RightSidebarProps {
   onApproveRequest?: (msg: LiveChatMessage) => void;
   onRejectRequest?: (msg: LiveChatMessage) => void;
   handledRequests?: Set<string>;
+  onLeaveRoom?: () => void;
 }
 
 const RightSidebar = memo(function RightSidebar({
@@ -36,7 +37,8 @@ const RightSidebar = memo(function RightSidebar({
   userProfile,
   onApproveRequest,
   onRejectRequest,
-  handledRequests
+  handledRequests,
+  onLeaveRoom
 }: RightSidebarProps) {
   const [message, setMessage] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -84,12 +86,22 @@ const RightSidebar = memo(function RightSidebar({
             </p>
           </div>
         </div>
-        <button 
-          onClick={onClose}
-          className="p-2 hover:bg-white/5 rounded-lg text-zinc-500 hover:text-white transition-colors"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {onLeaveRoom && (
+            <button 
+              onClick={onLeaveRoom}
+              className="px-2 py-1 xl:hidden bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 rounded text-[9px] font-black uppercase tracking-widest transition-colors mr-1 cursor-pointer border-none"
+            >
+              Leave
+            </button>
+          )}
+          <button 
+            onClick={onClose}
+            className="p-2 hover:bg-white/5 rounded-lg text-zinc-500 hover:text-white transition-colors cursor-pointer border-none bg-transparent"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Chat Messages */}

@@ -125,17 +125,17 @@ export default function AlbumMetadataModal({
           </button>
         </div>
 
-        <div className="flex flex-1 overflow-hidden">
+        <div className="flex flex-col lg:flex-row flex-1 overflow-hidden">
           {/* Sidebar: Album Discovery Hub */}
-          <div className="w-64 border-r border-white/5 bg-black/20 flex flex-col">
-            <div className="p-4 border-b border-white/5">
+          <div className="w-full lg:w-64 border-b lg:border-b-0 lg:border-r border-white/5 bg-black/20 flex flex-col shrink-0">
+            <div className="p-4 border-b border-white/5 lg:block hidden">
               <p className="text-[10px] font-black text-zinc-500 uppercase tracking-widest flex items-center gap-2">
                 <Sparkles className="w-3 h-3 text-orange-500" />
                 Album Variants
               </p>
               <p className="text-[9px] text-zinc-600 font-bold mt-1 uppercase">Other publishers of this release</p>
             </div>
-            <div className="flex-1 overflow-y-auto p-2 space-y-1">
+            <div className="flex-1 overflow-x-auto lg:overflow-x-visible lg:overflow-y-auto p-3 lg:p-2 flex flex-row lg:flex-col gap-2 scrollbar-none">
               {variants.map(v => {
                 const profile = profiles[v.tracks[0]?.pubkey];
                 const isSelected = activeVariantId === v.id;
@@ -143,7 +143,7 @@ export default function AlbumMetadataModal({
                   <button
                     key={v.id}
                     onClick={() => setActiveVariantId(v.id)}
-                    className={`w-full p-2.5 rounded-xl flex items-center gap-3 transition-all border-none cursor-pointer text-left ${
+                    className={`w-48 lg:w-full shrink-0 p-2.5 rounded-xl flex items-center gap-3 transition-all border-none cursor-pointer text-left ${
                       isSelected ? 'bg-orange-500/10 text-white' : 'bg-transparent text-zinc-500 hover:bg-white/5'
                     }`}
                   >
@@ -162,16 +162,16 @@ export default function AlbumMetadataModal({
                 );
               })}
               {variants.length === 0 && (
-                <div className="p-8 text-center space-y-2 opacity-30">
-                  <Disc className="w-8 h-8 mx-auto text-zinc-600" />
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">No variants found</p>
+                <div className="p-4 lg:p-8 text-center space-y-1 lg:space-y-2 opacity-30 w-full lg:w-auto flex lg:flex-col items-center justify-center gap-2">
+                  <Disc className="w-5 h-5 lg:w-8 lg:h-8 text-zinc-600 shrink-0 mx-auto" />
+                  <p className="text-[9px] lg:text-[10px] font-bold uppercase tracking-widest text-zinc-500">No variants found</p>
                 </div>
               )}
             </div>
           </div>
 
           {/* Main Content */}
-          <div className="flex-1 overflow-y-auto p-8 space-y-8">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-8 space-y-6 sm:space-y-8">
             {status === 'success' ? (
               <div className="py-20 flex flex-col items-center justify-center text-center space-y-4">
                 <div className="w-16 h-16 rounded-full bg-emerald-500/20 border border-emerald-500 flex items-center justify-center text-emerald-500">
@@ -181,9 +181,9 @@ export default function AlbumMetadataModal({
                 <p className="text-sm text-zinc-500">{ownedTracks.length} tracks have been republished with new tags.</p>
               </div>
             ) : (
-              <form onSubmit={handleSave} className="space-y-8">
+              <form onSubmit={handleSave} className="space-y-6 sm:space-y-8">
                 {/* Visual Header */}
-                <div className="flex items-center gap-8">
+                <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-8 text-center sm:text-left">
                   <div className="w-32 h-32 rounded-3xl overflow-hidden border border-white/10 shadow-2xl shrink-0">
                     <AlbumArt src={coverUrl} className="w-full h-full object-cover" alt="Cover" />
                   </div>
@@ -195,7 +195,7 @@ export default function AlbumMetadataModal({
                         <button 
                           type="button"
                           onClick={() => handleSave()}
-                          className="px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg transition-all border-none cursor-pointer flex items-center gap-2"
+                          className="px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg transition-all border-none cursor-pointer flex items-center gap-2 mx-auto sm:mx-0"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           Apply All Community Album Tags to My Library
@@ -206,7 +206,7 @@ export default function AlbumMetadataModal({
                 </div>
 
                 {/* Grid Fields */}
-                <div className="grid grid-cols-2 gap-x-8 gap-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 sm:gap-x-8 gap-y-4 sm:gap-y-6">
                   <MetadataField label="Album Title" value={albumTitle} onChange={setAlbumTitle} isEditable={isCurrentlyEditable} icon={<Disc />} />
                   <MetadataField label="Artist (Fallback)" value={albumArtist} onChange={setAlbumArtist} isEditable={isCurrentlyEditable} icon={<User />} />
                   <MetadataField label="Album Artist" value={actualAlbumArtist} onChange={setActualAlbumArtist} isCurrentlyEditable={isCurrentlyEditable} icon={<Users />} />

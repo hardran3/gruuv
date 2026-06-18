@@ -1093,32 +1093,85 @@ export class PublishManager {
     return _localZaps[trackId] || [];
   }
 
-  public async likeTrack(trackId: string): Promise<number> {
-    const track = _localTracks.find(t => t.id === trackId);
-    if (track) {
-      track.likesCount += 1;
-      
-      if (!this.core.activeProfile?.privkey && this.core.connectionSettings.useExtensionIfAvailable && (window as any).nostr) {
-        try {
-          const ext = (window as any).nostr;
-          const pubkey = await ext.getPublicKey();
-          const rawEvent = {
-            kind: 7,
-            created_at: Math.floor(Date.now() / 1000),
-            content: '🤙',
-            pubkey,
-            tags: [
-              ['e', trackId],
-              ['k', '1063']
-            ]
-          };
-          const signedEvent = await ext.signEvent(rawEvent);
-          await this.core.publishWithConfirmation(signedEvent);
-        } catch (e) {}
-      }
-      return track.likesCount;
+  public async likeTrack(track: Track): Promise<number> {
+    if (track.userLiked) return track.likesCount;
+
+    track.likesCount += 1;
+    track.userLiked = true;
+
+    // Add it to _localTracks if not already there so local cache lookups succeed
+    const exists = _localTracks.find(t => t.id === track.id);
+    if (!exists) {
+      _localTracks.push(track);
     }
-    return 0;
+
+    const buildTags = () => {
+      if (track.eventKind === 36787 && track.dTag) {
+        return [
+          ['a', `36787:${track.pubkey}:${track.dTag}`],
+          ['k', '36787'],
+          ['p', track.pubkey]
+        ];
+      } else {
+        return [
+          ['e', track.id],
+          ['k', '1063'],
+          ['p', track.pubkey]
+        ];
+      }
+    };
+
+    let signedEvent: any = null;
+
+    if (!this.core.activeProfile?.privkey && this.core.connectionSettings.useExtensionIfAvailable && (window as any).nostr) {
+      try {
+        const ext = (window as any).nostr;
+        const pubkey = await ext.getPublicKey();
+        const rawEvent = {
+          kind: 7,
+          created_at: Math.floor(Date.now() / 1000),
+          content: '🤙',
+          pubkey,
+          tags: buildTags()
+        };
+        signedEvent = await ext.signEvent(rawEvent);
+      } catch (e) {
+        console.warn('Like signing rejected or failed via extension. Trying local...', e);
+      }
+    }
+
+    if (!signedEvent && this.core.activeProfile?.privkey) {
+      try {
+        const skBytes = hexToBytes(this.core.activeProfile.privkey);
+        const pubkey = this.core.activeProfile.pubkey;
+        const rawEvent = {
+          kind: 7,
+          created_at: Math.floor(Date.now() / 1000),
+          content: '🤙',
+          pubkey,
+          tags: buildTags()
+        };
+        signedEvent = finalizeEvent(rawEvent, skBytes);
+      } catch (e) {
+        console.error('Local like signing failed:', e);
+      }
+    }
+
+    if (signedEvent) {
+      this.core.recentlyPublishedIds.add(signedEvent.id);
+      const likedEventIds = new Set(track.likedEventIds || []);
+      likedEventIds.add(signedEvent.id);
+      track.likedEventIds = Array.from(likedEventIds);
+      track.likesCount = likedEventIds.size;
+      
+      await this.core.publishWithConfirmation(signedEvent);
+    }
+
+    if (this.core.onTrackCallback) {
+      this.core.onTrackCallback(track);
+    }
+
+    return track.likesCount;
   }
 
   public async broadcastExistingTrack(track: Track, profile: NostrProfile): Promise<PublishReport | null> {

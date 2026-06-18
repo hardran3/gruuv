@@ -147,17 +147,32 @@ export function useNostrStore(
   const albumsRef = useRef<AlbumGroup[]>([]);
   const trackGroupsRef = useRef<TrackGroup[]>([]);
   const isDbLoadedRef = useRef<boolean>(false);
+  const lastGroupedPubkeyRef = useRef<string | undefined>(undefined);
+  const lastGroupedSettingsRef = useRef<any>(null);
 
   // Trigger full grouping rebuild when identity or settings change
   useEffect(() => {
     if (!isDbLoadedRef.current) return;
     
-    const currentTracks = tracksRef.current;
     const activePubkey = userProfile?.pubkey;
+    const audioSettings = connectionSettings.audioSettings;
+
+    // AVOID DOUBLE WORK: Skip rebuild if settings and identity haven't actually changed from what is currently grouped
+    if (
+      lastGroupedPubkeyRef.current === activePubkey &&
+      JSON.stringify(lastGroupedSettingsRef.current) === JSON.stringify(audioSettings)
+    ) {
+      return;
+    }
+
+    lastGroupedPubkeyRef.current = activePubkey;
+    lastGroupedSettingsRef.current = audioSettings;
+
+    const currentTracks = tracksRef.current;
     
     // Re-calculate albums and groups for the new identity/settings context
-    const updatedAlbums = groupTracksIntoAlbums(currentTracks, connectionSettings.audioSettings, activePubkey);
-    const updatedGroups = groupTracksByVersion(currentTracks, connectionSettings.audioSettings, activePubkey);
+    const updatedAlbums = groupTracksIntoAlbums(currentTracks, audioSettings, activePubkey);
+    const updatedGroups = groupTracksByVersion(currentTracks, audioSettings, activePubkey);
     
     albumsRef.current = updatedAlbums;
     trackGroupsRef.current = updatedGroups;
@@ -424,33 +439,62 @@ export function useNostrStore(
 
       // Load DB
       const [cachedTracks, cachedPlaylists, cachedProfiles] = await Promise.all([getAllTracks(), getAllPlaylists(), getAllProfiles()]);
+      
+      // Yield to allow UI rendering thread to paint initial loading slide
+      await new Promise(resolve => setTimeout(resolve, 10));
+
       const activePubkey = userProfile?.pubkey;
       
       if (cachedTracks.length > 0) {
         // Fast-path for initial load: assumes DB is mostly valid, just needs one pass merge
         const initialMerged = mergeTrackBatches(cachedTracks, [], activePubkey);
+        
+        // Yield to keep UI thread responsive
+        await new Promise(resolve => setTimeout(resolve, 10));
+
         const sorted = initialMerged.sort((a, b) => b.createdAt - a.createdAt);
         
+        // Yield to keep UI thread responsive
+        await new Promise(resolve => setTimeout(resolve, 10));
+
         setTracksState(sorted);
         tracksRef.current = sorted;
         
         // Initialize albums and top tracks from cache
         const initialAlbums = groupTracksIntoAlbums(sorted, connectionSettings.audioSettings, activePubkey);
+        
+        // Yield to keep UI thread responsive
+        await new Promise(resolve => setTimeout(resolve, 10));
+
         albumsRef.current = initialAlbums;
         setAlbums(initialAlbums);
         
         const trackGroups = groupTracksByVersion(sorted, connectionSettings.audioSettings, activePubkey);
         trackGroupsRef.current = trackGroups;
 
+        // Yield to keep UI thread responsive
+        await new Promise(resolve => setTimeout(resolve, 10));
+
         const maxTs = Math.max(...sorted.map(t => t.createdAt));
         if (maxTs > 0) nostrClient.setLastKnownTimestamp(maxTs);
+
+        // Save active context to avoid duplicate grouping run when settings/profile stabilizes in React effects
+        lastGroupedPubkeyRef.current = activePubkey;
+        lastGroupedSettingsRef.current = connectionSettings.audioSettings;
       }
 
-      if (cachedPlaylists.length > 0) setPlaylists(cachedPlaylists);
+      if (cachedPlaylists.length > 0) {
+        setPlaylists(cachedPlaylists);
+        // Yield to keep UI thread responsive
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+
       if (cachedProfiles.length > 0) {
         const profileMap: Record<string, NostrProfile> = {};
         cachedProfiles.forEach(p => { if (p.pubkey) profileMap[p.pubkey] = p; });
         setProfiles(prev => ({ ...profileMap, ...prev }));
+        // Yield to keep UI thread responsive
+        await new Promise(resolve => setTimeout(resolve, 10));
       }
 
       // Mark DB as loaded to release the flush lock

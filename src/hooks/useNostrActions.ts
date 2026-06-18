@@ -58,14 +58,51 @@ export function useNostrActions({
       setShowLoginModal(true);
       return;
     }
-    const likedCounts = await nostrClient.likeTrack(trackId);
-    setTracks(prev => {
-      const updated = prev.map(t => t.id === trackId ? { ...t, likesCount: likedCounts } : t);
-      const track = updated.find(t => t.id === trackId);
-      if (track) saveTrack(track, userProfile.pubkey).catch(err => console.error('Failed to cache liked track:', err));
-      return updated;
-    });
-  }, [userProfile, setTracks, setShowLoginModal]);
+    const track = tracks.find(t => t.id === trackId);
+    if (!track) return;
+    if (track.userLiked) return;
+
+    // 1. Optimistic Update: instantly update React state
+    setTracks(prev => prev.map(t => t.id === trackId ? {
+      ...t,
+      likesCount: t.likesCount + 1,
+      userLiked: true
+    } : t));
+
+    // 2. Publish and persist asynchronously in the background
+    (async () => {
+      try {
+        const likedCounts = await nostrClient.likeTrack(track);
+        
+        // Update with finalized count and ID list from relays
+        setTracks(prev => {
+          const updated = prev.map(t => t.id === trackId ? {
+            ...t,
+            likesCount: likedCounts,
+            userLiked: true,
+            likedEventIds: track.likedEventIds || t.likedEventIds
+          } : t);
+          
+          const updatedTrack = updated.find(t => t.id === trackId);
+          if (updatedTrack) {
+            setTimeout(() => {
+              saveTrack(updatedTrack, userProfile.pubkey)
+                .catch(err => console.error('Failed to cache liked track:', err));
+            }, 0);
+          }
+          return updated;
+        });
+      } catch (err) {
+        console.error('Failed to publish like to relays:', err);
+        // Revert optimistic update
+        setTracks(prev => prev.map(t => t.id === trackId ? {
+          ...t,
+          likesCount: Math.max(0, t.likesCount - 1),
+          userLiked: false
+        } : t));
+      }
+    })();
+  }, [userProfile, tracks, setTracks, setShowLoginModal]);
 
   const handleZapArtist = useCallback(async (trackId: string, amount: number, comment: string) => {
     if (!userProfile) {

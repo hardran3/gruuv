@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Sparkle, Compass, Radio, Library, UploadCloud, Sliders, Search as SearchIcon, Key, RefreshCw, Loader } from 'lucide-react';
+import { Sparkle, Compass, Radio, Library, UploadCloud, Sliders, Search as SearchIcon, Key, RefreshCw, Loader, MessageSquare } from 'lucide-react';
 import { Track, Playlist, NostrProfile, UploadQueueItem, AlbumGroup, LiveRoom, LiveChatMessage } from './types';
 import Sidebar from './components/Sidebar';
 import Player from './components/Player';
@@ -269,6 +269,7 @@ export default function App() {
   const [albumMetadataModal, setAlbumMetadataModal] = useState<AlbumGroup | null>(null);
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
   const [activeLiveRoom, setActiveLiveRoom] = useState<LiveRoom | null>(null);
+  const [showMobileChat, setShowMobileChat] = useState(false);
 
   useEffect(() => {
     conversionWorkerRef.current = new Worker(new URL('./workers/upload.worker.ts', import.meta.url));
@@ -798,14 +799,51 @@ export default function App() {
       setShowLoginModal(true);
       return;
     }
-    const likedCounts = await nostrClient.likeTrack(trackId);
-    setTracks(prev => {
-      const updated = prev.map(t => t.id === trackId ? { ...t, likesCount: likedCounts } : t);
-      const track = updated.find(t => t.id === trackId);
-      if (track) saveTrack(track, userProfile.pubkey).catch(err => console.error('Failed to cache liked track:', err));
-      return updated;
-    });
-  }, [userProfile]);
+    const track = tracks.find(t => t.id === trackId);
+    if (!track) return;
+    if (track.userLiked) return;
+
+    // 1. Optimistic Update: instantly update React state
+    setTracks(prev => prev.map(t => t.id === trackId ? {
+      ...t,
+      likesCount: t.likesCount + 1,
+      userLiked: true
+    } : t));
+
+    // 2. Publish and persist asynchronously in the background
+    (async () => {
+      try {
+        const likedCounts = await nostrClient.likeTrack(track);
+        
+        // Update with finalized count and ID list from relays
+        setTracks(prev => {
+          const updated = prev.map(t => t.id === trackId ? {
+            ...t,
+            likesCount: likedCounts,
+            userLiked: true,
+            likedEventIds: track.likedEventIds || t.likedEventIds
+          } : t);
+          
+          const updatedTrack = updated.find(t => t.id === trackId);
+          if (updatedTrack) {
+            setTimeout(() => {
+              saveTrack(updatedTrack, userProfile.pubkey)
+                .catch(err => console.error('Failed to cache liked track:', err));
+            }, 0);
+          }
+          return updated;
+        });
+      } catch (err) {
+        console.error('Failed to publish like to relays:', err);
+        // Revert optimistic update
+        setTracks(prev => prev.map(t => t.id === trackId ? {
+          ...t,
+          likesCount: Math.max(0, t.likesCount - 1),
+          userLiked: false
+        } : t));
+      }
+    })();
+  }, [userProfile, tracks]);
 
   const handlePinTrack = useCallback((track: Track) => {
     if (!userProfile?.pubkey) {
@@ -1579,6 +1617,21 @@ export default function App() {
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
+
+                {/* Mobile indicators (Relay Connectivity & Task Progress) */}
+                <div className="lg:hidden flex items-center gap-1.5 ml-1">
+                  <div className="flex items-center gap-1 px-1.5 py-0.5 bg-white/5 border border-white/5 rounded text-[8px] font-bold text-zinc-400 tracking-tighter" title="Connected Relays count">
+                    <span className={`h-1 w-1 rounded-full ${connectionSettings.relays.filter(r => r.status === 'connected').length > 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                    <span>{connectionSettings.relays.filter(r => r.status === 'connected').length}/{connectionSettings.relays.length}R</span>
+                  </div>
+
+                  {activeTasks.length > 0 && (
+                    <div className="flex items-center gap-1 px-1.5 py-0.5 bg-orange-500/10 border border-orange-500/10 text-orange-400 rounded text-[8px] font-bold max-w-[80px] truncate" title={activeTasks[0].label}>
+                      <span className="h-1 w-1 rounded-full bg-orange-500 animate-ping" />
+                      <span className="truncate">{Math.round(activeTasks[0].progress)}%</span>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center gap-3">
@@ -1890,38 +1943,66 @@ export default function App() {
 
         {/* Right Sidebar - Exclusive Chat for Live Rooms */}
         {activeLiveRoom && (
-          <div className="hidden xl:block h-full shrink-0 pb-24">
-            <RightSidebar
-              room={activeLiveRoom}
-              chat={liveChat.filter(m => (m as any).roomId === activeLiveRoom.id)}
-              profiles={profiles}
-              userProfile={userProfile}
-              onSendMessage={async (msg) => {
-                const signed = await nostrClient.publishChatMessage(msg, activeLiveRoom.id);
-                // Optimistic UI update
-                if (signed) {
-                  setLiveChat(prev => {
-                    if (prev.some(m => m.id === signed.id)) return prev;
-                    return [...prev, { 
-                      id: signed.id, 
-                      pubkey: signed.pubkey, 
-                      content: signed.content, 
-                      createdAt: signed.created_at, 
-                      roomId: activeLiveRoom.id 
-                    }].slice(-100);
-                  });
-                }
-              }}
-              onClose={() => {
-                setActiveLiveRoom(null);
-                setAuthorityMode('local');
-                setIsLive(false);
-              }}
-              onApproveRequest={onApproveRequest}
-              onRejectRequest={onRejectRequest}
-              handledRequests={handledRequests}
-            />
-          </div>
+          <>
+            {/* Mobile Chat Backdrop */}
+            {showMobileChat && (
+              <div 
+                className="fixed inset-0 bg-black/60 z-[55] xl:hidden" 
+                onClick={() => setShowMobileChat(false)}
+              />
+            )}
+            
+            {/* FAB for Mobile */}
+            <button
+              onClick={() => setShowMobileChat(true)}
+              className="xl:hidden fixed bottom-32 right-4 z-50 w-14 h-14 bg-orange-500 rounded-full shadow-[0_8px_30px_rgba(249,115,22,0.4)] flex items-center justify-center text-white cursor-pointer"
+            >
+              <MessageSquare className="w-6 h-6 fill-current" />
+            </button>
+
+            <div className={`fixed inset-y-0 right-0 z-[60] xl:relative xl:z-auto w-80 max-w-[90vw] shrink-0 transform transition-transform duration-300 ${showMobileChat ? 'translate-x-0' : 'translate-x-full xl:translate-x-0'} pb-24 xl:pb-24`}>
+              <RightSidebar
+                room={activeLiveRoom}
+                chat={liveChat.filter(m => (m as any).roomId === activeLiveRoom.id)}
+                profiles={profiles}
+                userProfile={userProfile}
+                onSendMessage={async (msg) => {
+                  const signed = await nostrClient.publishChatMessage(msg, activeLiveRoom.id);
+                  // Optimistic UI update
+                  if (signed) {
+                    setLiveChat(prev => {
+                      if (prev.some(m => m.id === signed.id)) return prev;
+                      return [...prev, { 
+                        id: signed.id, 
+                        pubkey: signed.pubkey, 
+                        content: signed.content, 
+                        createdAt: signed.created_at, 
+                        roomId: activeLiveRoom.id 
+                      }].slice(-100);
+                    });
+                  }
+                }}
+                onClose={() => {
+                  if (showMobileChat) {
+                    setShowMobileChat(false);
+                  } else {
+                    setActiveLiveRoom(null);
+                    setAuthorityMode('local');
+                    setIsLive(false);
+                  }
+                }}
+                onApproveRequest={onApproveRequest}
+                onRejectRequest={onRejectRequest}
+                handledRequests={handledRequests}
+                onLeaveRoom={() => {
+                  setShowMobileChat(false);
+                  setActiveLiveRoom(null);
+                  setAuthorityMode('local');
+                  setIsLive(false);
+                }}
+              />
+            </div>
+          </>
         )}
       </div>
     </div>
