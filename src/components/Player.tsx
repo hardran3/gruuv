@@ -23,7 +23,6 @@ import {
   Loader,
   Tag,
   Radio,
-  ChevronUp
 } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import AlbumArt from './AlbumArt';
@@ -295,34 +294,108 @@ const Player = memo(function PlayerComponent({
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const handleBarClick = (e: React.MouseEvent) => {
-    if (window.innerWidth < 1024) {
-      setIsDrawerOpen(true);
-    }
-  };
-
   return (
     <>
-      <div 
-        onClick={handleBarClick}
-        className="h-20 sm:h-24 bg-[#12121A]/95 backdrop-blur-xl border-t border-white/5 px-3 sm:px-6 flex items-center justify-between fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 left-0 right-0 z-40 select-none shadow-[0_-8px_30px_rgba(0,0,0,0.5)] cursor-pointer lg:cursor-default"
-      >
-        {/* Track info block */}
-        <div className="flex items-center gap-2 sm:gap-4 w-1/2 sm:w-1/4 max-w-[200px] sm:max-w-[340px] truncate" onClick={(e) => e.stopPropagation()}>
-          {/* Mobile Expand Up Chevron */}
+      {/* ── MOBILE MINI-BAR (< lg) ── */}
+      <div className="lg:hidden fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 right-0 z-40 select-none">
+        {/* Thin progress bar across top */}
+        <div className="h-0.5 bg-zinc-800/80 w-full">
+          <div
+            className="h-full bg-gradient-to-r from-orange-400 to-rose-500 transition-none"
+            style={{ width: `${(duration ? (progress / duration) : 0) * 100}%` }}
+          />
+        </div>
+
+        <div className="h-[4.25rem] bg-[#12121A]/95 backdrop-blur-xl border-t border-white/5 flex items-center gap-2 px-3 shadow-[0_-4px_20px_rgba(0,0,0,0.5)]">
+          {/* Album art — taps open drawer */}
           <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsDrawerOpen(true);
-            }}
-            className="lg:hidden p-1.5 text-zinc-400 hover:text-white transition-colors cursor-pointer border-none bg-transparent shrink-0"
-            title="Expand Player"
-            id="player-control-expand-mobile"
+            onClick={() => setIsDrawerOpen(true)}
+            className="relative shrink-0 w-11 h-11 rounded-xl overflow-hidden bg-[#20202A] border border-white/5 shadow-lg cursor-pointer"
+            aria-label="Expand player"
           >
-            <ChevronUp className="w-6 h-6" />
+            {currentTrack ? (
+              <AlbumArt src={currentTrack.image} alt={currentTrack.title} className="w-full h-full object-cover" />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-zinc-700">
+                <Maximize2 className="w-4 h-4" />
+              </div>
+            )}
+            {isLoading && (
+              <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                <Loader className="w-4 h-4 text-orange-500 animate-spin" />
+              </div>
+            )}
           </button>
 
-          <div className="relative group w-10 h-10 sm:w-14 sm:h-14 rounded-lg bg-[#20202A] border border-white/5 flex-shrink-0 overflow-hidden shadow-lg">
+          {/* Title + artist — taps open drawer */}
+          <button
+            onClick={() => setIsDrawerOpen(true)}
+            className="flex-1 min-w-0 text-left cursor-pointer"
+            aria-label="Expand player"
+          >
+            {currentTrack ? (
+              <>
+                <p className="text-sm font-semibold text-white truncate leading-tight">{currentTrack.title}</p>
+                <p className="text-[11px] text-zinc-400 truncate mt-0.5">{currentTrack.artist}</p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-semibold text-zinc-500 truncate">Nothing playing</p>
+                <p className="text-[11px] text-zinc-600 truncate mt-0.5">Tap a track to start</p>
+              </>
+            )}
+          </button>
+
+          {/* Controls: play/pause · next · queue */}
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              onClick={onTogglePlay}
+              disabled={(!currentTrack && queueLength === 0) || isGuest}
+              className="w-10 h-10 flex items-center justify-center rounded-full text-white bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+              id="mobile-mini-play-pause"
+            >
+              {isPlaying
+                ? <Pause className="w-4 h-4 fill-current" />
+                : <Play className="w-4 h-4 fill-current ml-0.5" />}
+            </button>
+
+            <button
+              onClick={onNext}
+              disabled={(!currentTrack && queueLength === 0) || isGuest}
+              className="w-10 h-10 flex items-center justify-center rounded-full text-zinc-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              aria-label="Next track"
+              id="mobile-mini-next"
+            >
+              <SkipForward className="w-5 h-5 fill-current" />
+            </button>
+
+            <button
+              onClick={onShowQueue}
+              className={`relative w-10 h-10 flex items-center justify-center rounded-full transition-all cursor-pointer ${
+                animateQueue ? 'scale-125' : 'scale-100'
+              } text-zinc-400 hover:text-white`}
+              aria-label="Open queue"
+              id="mobile-mini-queue"
+            >
+              <ListMusic className="w-5 h-5" />
+              {queueLength > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 bg-orange-500 text-black text-[8px] font-black min-w-[14px] h-[14px] px-0.5 rounded-full flex items-center justify-center border border-[#12121A]">
+                  {queueLength}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ── DESKTOP FULL PLAYER BAR (lg+) ── */}
+      <div 
+        className="hidden lg:flex h-24 bg-[#12121A]/95 backdrop-blur-xl border-t border-white/5 px-6 items-center justify-between fixed bottom-0 left-0 right-0 z-40 select-none shadow-[0_-8px_30px_rgba(0,0,0,0.5)]"
+      >
+        {/* Track info block */}
+        <div className="flex items-center gap-4 w-1/4 max-w-[340px] truncate">
+          <div className="relative group w-14 h-14 rounded-lg bg-[#20202A] border border-white/5 flex-shrink-0 overflow-hidden shadow-lg">
             {currentTrack ? (
               <>
                 <AlbumArt
@@ -332,10 +405,10 @@ const Player = memo(function PlayerComponent({
                 />
                 {isLoading && (
                   <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-10">
-                    <Loader className="w-5 h-5 sm:w-6 sm:h-6 text-orange-500 animate-spin" />
+                    <Loader className="w-6 h-6 text-orange-500 animate-spin" />
                   </div>
                 )}
-                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity hidden sm:flex items-center justify-center">
+                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                   <span className="text-[9px] font-mono text-white tracking-widest uppercase">
                     {currentTrack.source === 'nostr' ? 'Network' : 'Local'}
                   </span>
@@ -350,11 +423,12 @@ const Player = memo(function PlayerComponent({
 
           <div className="truncate text-left flex-1 min-w-0">
             {currentTrack ? (
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-xs sm:text-sm font-semibold text-white tracking-wide truncate hover:text-orange-400 transition-colors" title={currentTrack.title}>
+                  <h3 className="text-sm font-semibold text-white tracking-wide truncate hover:text-orange-400 transition-colors" title={currentTrack.title}>
                     {currentTrack.title}
                   </h3>
+
                   <div className="flex items-center gap-2 mt-0.5 min-w-0">
                     <p className="text-[10px] sm:text-xs text-zinc-400 truncate" title={currentTrack.artist}>
                       {currentTrack.artist}
@@ -481,144 +555,6 @@ const Player = memo(function PlayerComponent({
               <Repeat className="w-4 h-4" />
               {repeatMode === 'one' && (
                 <span className="absolute top-0 right-0 bg-orange-500 text-black text-[8px] font-black w-3 h-3 rounded-full flex items-center justify-center">1</span>
-              )}
-            </button>
-
-            {/* Options button (visible on mobile/tablet to the left of queue button) */}
-            <div className="relative lg:hidden ml-4 sm:ml-6" ref={mobileMenuRef}>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowOptionsMenu(!showOptionsMenu);
-                }}
-                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                  showOptionsMenu ? 'text-white bg-white/10' : 'text-zinc-500 hover:text-white'
-                }`}
-                title="Options"
-                id="player-control-options-mobile"
-              >
-                <MoreVertical className="w-5 h-5" />
-              </button>
-
-              {showOptionsMenu && currentTrack && (
-                <div className="absolute bottom-10 right-0 w-56 bg-[#1C1C26] border border-white/10 rounded-xl shadow-2xl p-2 z-50 text-left animate-in fade-in slide-in-from-bottom-1">
-                  {/* Quick actions for mobile viewports (< lg) */}
-                  <div className="flex items-center justify-around p-1 bg-black/20 rounded-lg mb-2 gap-1">
-                    {/* Like button (always hidden from bar below lg) */}
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onLike(currentTrack.id);
-                        setIsLiked(true);
-                      }}
-                      className={`p-2 rounded-lg transition-colors cursor-pointer hover:bg-white/5 flex items-center gap-1 ${
-                        isLiked ? 'text-rose-500' : 'text-zinc-400 hover:text-white'
-                      }`}
-                      title="Like"
-                    >
-                      <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
-                      {currentLikesCount > 0 && <span className="text-[10px] font-bold font-mono">{currentLikesCount}</span>}
-                    </button>
-
-                    {/* Shuffle button (hidden from bar below md) */}
-                    <button
-                      onClick={(e) => { e.stopPropagation(); onToggleShuffle(); }}
-                      className={`p-2 rounded-lg transition-colors cursor-pointer hover:bg-white/5 md:hidden ${
-                        shuffleMode ? 'text-orange-400' : 'text-zinc-400 hover:text-white'
-                      }`}
-                      title="Shuffle"
-                    >
-                      <Shuffle className="w-4 h-4" />
-                    </button>
-
-                    {/* Repeat button (hidden from bar below md) */}
-                    <button
-                      onClick={(e) => { e.stopPropagation(); onToggleRepeat(); }}
-                      className={`p-2 rounded-lg transition-colors cursor-pointer hover:bg-white/5 md:hidden ${
-                        repeatMode !== 'none' ? 'text-orange-400' : 'text-zinc-400 hover:text-white'
-                      }`}
-                      title={`Repeat: ${repeatMode}`}
-                    >
-                      <div className="relative">
-                        <Repeat className="w-4 h-4" />
-                        {repeatMode === 'one' && (
-                          <span className="absolute -top-1 -right-1 bg-orange-500 text-black text-[7px] font-black w-2.5 h-2.5 rounded-full flex items-center justify-center">1</span>
-                        )}
-                      </div>
-                    </button>
-                  </div>
-
-                  <div className="space-y-0.5">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onViewMetadata) onViewMetadata(currentTrack);
-                        setShowOptionsMenu(false);
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-lg text-xs text-zinc-300 hover:bg-orange-500/10 hover:text-orange-400 flex items-center gap-2 transition-colors cursor-pointer border-none bg-transparent"
-                    >
-                      <Tag className="w-3.5 h-3.5 text-zinc-500" />
-                      Track Info & Metadata
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Add to Playlist button (visible on mobile/tablet) */}
-            <div className="relative lg:hidden ml-4 sm:ml-6">
-              <button
-                onClick={(e) => { e.stopPropagation(); setShowPlaylistMenu(!showPlaylistMenu); }}
-                disabled={!currentTrack}
-                className="p-1.5 rounded-lg transition-colors text-zinc-500 hover:text-white cursor-pointer disabled:opacity-30"
-                title="Add to Playlist"
-                id="player-control-playlist-mobile"
-              >
-                <PlusSquare className="w-5 h-5" />
-              </button>
-
-              {showPlaylistMenu && currentTrack && (
-                <div className="absolute bottom-10 right-0 w-52 bg-[#1C1C26] border border-white/10 rounded-xl shadow-2xl p-2 z-50 text-left">
-                  <p className="px-3 py-1.5 text-[9px] font-semibold text-zinc-500 uppercase tracking-widest font-mono border-b border-white/5 mb-1">
-                    Curate into
-                  </p>
-                  <div className="max-h-36 overflow-y-auto space-y-0.5">
-                    {userPlaylists.length === 0 ? (
-                      <p className="px-3 py-2 text-xs text-zinc-500 italic">No Playlists</p>
-                    ) : (
-                      userPlaylists.map(pl => (
-                        <button
-                          key={pl.id}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onAddTrackToPlaylist(currentTrack.id, pl.id);
-                            setShowPlaylistMenu(false);
-                          }}
-                          className="w-full text-left px-3 py-1.5 rounded-lg text-xs text-zinc-300 hover:bg-orange-500/10 hover:text-orange-400 truncate cursor-pointer transition-colors border-none bg-transparent"
-                        >
-                          {pl.title}
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Queue button (visible on mobile/tablet to the right of playback controls) */}
-            <button
-              onClick={(e) => { e.stopPropagation(); onShowQueue(); }}
-              className={`p-1.5 rounded-lg transition-colors hover:text-white lg:hidden cursor-pointer relative ${
-                animateQueue ? 'scale-125 ring-2 ring-orange-500/50' : 'scale-100'
-              }`}
-              title="Open Play Queue"
-              id="player-control-queue-mobile"
-            >
-              <ListMusic className="w-5 h-5 text-zinc-400 hover:text-white" />
-              {queueLength > 0 && (
-                <span className="absolute -top-1 -right-1 bg-orange-500 text-black text-[8px] font-black min-w-[14px] h-[14px] px-0.5 rounded-full flex items-center justify-center shadow-lg border border-[#12121A]">
-                  {queueLength}
-                </span>
               )}
             </button>
           </div>
