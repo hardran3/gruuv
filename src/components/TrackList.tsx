@@ -94,6 +94,7 @@ const TrackList = memo(function TrackList({
   const [isBroadcasting, setIsBroadcasting] = useState<string | null>(null);
   const [isBroadcastingAlbum, setIsBroadcastingAlbum] = useState<string | null>(null);
   const [sharingTrack, setSharingTrack] = useState<Track | null>(null);
+  const isFullAlbum = !!heroAlbum || showAlbumHeaders;
   
   const versionMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -339,9 +340,8 @@ const TrackList = memo(function TrackList({
       )}
 
       {/* List Header */}
-      {!showAlbumHeaders && !heroAlbum && (
-        <div className="grid grid-cols-[40px_1fr_80px] md:grid-cols-[50px_1fr_90px] lg:grid-cols-[50px_1.5fr_1fr_120px] gap-2 md:gap-4 px-2 md:px-4 py-2 border-b border-white/5 text-[10px] font-bold uppercase tracking-widest text-zinc-500 font-mono items-center">
-          <div className="text-center">#</div>
+      {!isFullAlbum && (
+        <div className="grid grid-cols-[1fr_80px] md:grid-cols-[1fr_90px] lg:grid-cols-[1.5fr_1fr_120px] gap-2 md:gap-4 px-2 md:px-4 py-2 border-b border-white/5 text-[10px] font-bold uppercase tracking-widest text-zinc-500 font-mono items-center">
           <div className="text-left">Track</div>
           <div className="text-left hidden lg:block">Album</div>
           <div className="text-right flex items-center justify-end gap-1">
@@ -548,7 +548,6 @@ const TrackList = memo(function TrackList({
             {/* Tracks List */}
             <div className="divide-y divide-zinc-900/40">
               {(() => {
-                const isFullAlbum = !!heroAlbum || showAlbumHeaders;
                 const hasMultipleDiscs = isFullAlbum && group.tracks.some(t => t.discNumber && t.discNumber !== '1' && t.discNumber !== '1/1');
                 return group.tracks.map((track, idx) => {
                   const isCurrent = currentTrack?.id === track.id;
@@ -567,26 +566,42 @@ const TrackList = memo(function TrackList({
                       <div
                         onClick={() => onAddToQueue(track)}
                         onDoubleClick={() => onTrackSelect(track)}
-                        className={`grid grid-cols-[40px_1fr_80px] md:grid-cols-[50px_1fr_90px] lg:grid-cols-[50px_1.5fr_1fr_120px] gap-2 md:gap-4 px-2 md:px-4 py-3.5 items-center group cursor-pointer transition-colors duration-150 select-none ${
+                        className={`${
+                          isFullAlbum 
+                            ? 'grid grid-cols-[40px_1fr_80px] md:grid-cols-[50px_1fr_90px] lg:grid-cols-[50px_1.5fr_1fr_120px]' 
+                            : 'grid grid-cols-[1fr_80px] md:grid-cols-[1fr_90px] lg:grid-cols-[1.5fr_1fr_120px]'
+                        } gap-2 md:gap-4 px-2 md:px-4 py-3.5 items-center group cursor-pointer transition-colors duration-150 select-none ${
                           isCurrent ? 'bg-orange-500/5 border-l-2 border-orange-500 text-white' : 'hover:bg-[#20202A] border-l-2 border-transparent hover:border-zinc-800'
                         } ${activeMenuId === track.id ? 'relative z-50' : 'relative z-0'}`}
                       >
-                        <div className="relative w-8 h-8 flex items-center justify-center">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); onTrackSelect(track); }}
-                            className="absolute inset-0 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 bg-orange-500 text-white cursor-pointer shadow-[0_2px_8px_rgba(249,115,22,0.3)] border-none"
-                          >
-                            {isCurrent && isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
-                          </button>
-                          <span className="text-zinc-500 font-mono text-[10px] text-center flex items-center font-bold group-hover:opacity-0 transition-opacity duration-150 select-none">
-                            {hasMultipleDiscs && track.discNumber && track.discNumber !== '1' && track.discNumber !== '1/1' ? `${track.discNumber.split('/')[0]}-` : ''}
-                            {(track.trackNumber || idx + 1).toString().padStart(2, '0')}
-                          </span>
-                        </div>
+                        {isFullAlbum && (
+                          <div className="relative w-8 h-8 flex items-center justify-center">
+                            <button
+                              onClick={(e) => { e.stopPropagation(); onTrackSelect(track); }}
+                              className="absolute inset-0 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 bg-orange-500 text-white cursor-pointer shadow-[0_2px_8px_rgba(249,115,22,0.3)] border-none"
+                            >
+                              {isCurrent && isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+                            </button>
+                            <span className="text-zinc-500 font-mono text-[10px] text-center flex items-center font-bold group-hover:opacity-0 transition-opacity duration-150 select-none">
+                              {hasMultipleDiscs && track.discNumber && track.discNumber !== '1' && track.discNumber !== '1/1' ? `${track.discNumber.split('/')[0]}-` : ''}
+                              {(track.trackNumber || idx + 1).toString().padStart(2, '0')}
+                            </span>
+                          </div>
+                        )}
 
                         <div className="flex items-center gap-2 md:gap-3 text-left truncate">
                           {!heroAlbum && (
-                            <AlbumArt src={track.image} className="w-9 h-9 md:w-10 md:h-10 rounded object-cover border border-white/5 shrink-0" />
+                            <div className="relative group/art w-9 h-9 md:w-10 md:h-10 shrink-0">
+                              <AlbumArt src={track.image} className="w-9 h-9 md:w-10 md:h-10 rounded object-cover border border-white/5" />
+                              {!isFullAlbum && (
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); onTrackSelect(track); }}
+                                  className="absolute inset-0 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 group-hover/art:opacity-100 transition-opacity duration-150 bg-black/60 text-white cursor-pointer border-none"
+                                >
+                                  {isCurrent && isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+                                </button>
+                              )}
+                            </div>
                           )}
                           <div className="truncate">
                             <div className="flex items-center gap-2">
