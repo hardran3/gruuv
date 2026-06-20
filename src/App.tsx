@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Sparkle, Compass, Radio, Library, UploadCloud, Sliders, Search as SearchIcon, Key, RefreshCw, Loader, MessageSquare } from 'lucide-react';
+import { Loader, MessageSquare } from 'lucide-react';
 import { Track, Playlist, NostrProfile, UploadQueueItem, AlbumGroup, LiveChatMessage } from './types';
 import Sidebar from './components/Sidebar';
 import Player from './components/Player';
@@ -17,13 +17,10 @@ import UploadTrack from './components/UploadTrack';
 import Settings from './components/Settings';
 import QueueDrawer from './components/QueueDrawer';
 import LibraryView from './components/Library';
-import TrackMetadataModal from './components/TrackMetadataModal';
-import AlbumMetadataModal from './components/AlbumMetadataModal';
-import PlaylistEditor from './components/PlaylistEditor';
-import IdentityModal from './components/IdentityModal';
-import OnboardingModal from './components/OnboardingModal';
-import WelcomeModal from './components/WelcomeModal';
 import NotificationToast from './components/NotificationToast';
+import AppHeader from './components/layout/AppHeader';
+import MobileNavBar from './components/layout/MobileNavBar';
+import AppModals from './components/layout/AppModals';
 import { nostrClient } from './utils/nostr';
 import { saveTrack } from './utils/db';
 import { 
@@ -36,6 +33,7 @@ import { useNavigation } from './hooks/useNavigation';
 import { useLibraryHandlers } from './hooks/useLibraryHandlers';
 import { usePlaylistHandlers } from './hooks/usePlaylistHandlers';
 import { useLiveRoomHandlers } from './hooks/useLiveRoomHandlers';
+import { useNotificationHandlers } from './hooks/useNotificationHandlers';
 
 const upsertTrack = (newTrack: Track, prevTracks: Track[], currentPubkey: string | undefined) => {
   return mergeTrackBatches([newTrack], prevTracks, currentPubkey);
@@ -474,30 +472,14 @@ export default function App() {
     return () => clearInterval(interval);
   }, [activeUsersPubkeys, profiles]);
 
-  // Request OS Notification permission on login
-  useEffect(() => {
-    if (userProfile && !userProfile.isGuest) requestNotificationPermission();
-  }, [userProfile, requestNotificationPermission]);
-
-  // Notify on track change
-  const lastNotifiedTrackIdRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (currentTrack && currentTrack.id !== lastNotifiedTrackIdRef.current) {
-      lastNotifiedTrackIdRef.current = currentTrack.id;
-      addNotification({ type: 'playback', title: 'Now Playing', message: `${currentTrack.title} — ${currentTrack.artist}`, image: currentTrack.image, duration: 3000, silent: true });
-    }
-  }, [currentTrack, addNotification]);
-
-  // Task success/fail notifications
-  const lastProcessedTasksRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    activeTasks.forEach(task => {
-      if ((task.status === 'success' || task.status === 'failed') && !lastProcessedTasksRef.current.has(task.id)) {
-        lastProcessedTasksRef.current.add(task.id);
-        addNotification({ type: task.status === 'success' ? 'task_success' : 'task_failed', title: task.status === 'success' ? 'Task Complete' : 'Task Failed', message: task.message || task.label, duration: 4000 });
-      }
-    });
-  }, [activeTasks, addNotification]);
+  // Notification & Task Watcher Handler Hook
+  useNotificationHandlers({
+    userProfile,
+    currentTrack,
+    activeTasks,
+    addNotification,
+    requestNotificationPermission,
+  });
 
   // Startup Shield: Suppress heavy UI while initializing data
   if (isAppInitializing) {
@@ -546,95 +528,16 @@ export default function App() {
         <div className="flex-1 flex min-w-0 bg-[#0F0F13] overflow-hidden">
           <div className="flex-1 flex flex-col min-w-0">
             {/* Top Header Controls */}
-            <header className="h-16 border-b border-white/5 px-4 sm:px-8 bg-[#16161E] flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 sm:gap-3 text-[10px] sm:text-xs text-zinc-400 font-mono select-none">
-                <span className="text-[9px] sm:text-[10px] font-black text-orange-500 tracking-wider uppercase bg-orange-500/10 px-2 py-0.5 rounded border border-orange-500/15 shrink-0">
-                  {stats.label}
-                </span>
-                <div className="hidden sm:flex items-center gap-1.5 font-bold truncate">
-                  <span>{stats.numTracks} {stats.numTracks === 1 ? 'track' : 'tracks'}</span>
-                  <span className="text-zinc-700">•</span>
-                  <span>{stats.durationStr}</span>
-                  <span className="text-zinc-700">•</span>
-                  <span>{stats.uniqueArtists} {stats.uniqueArtists === 1 ? 'artist' : 'artists'}</span>
-                  <span className="text-zinc-700">•</span>
-                  <span className="text-zinc-300 font-black">{stats.sizeStr}</span>
-                </div>
-                <div className="flex sm:hidden items-center gap-1 font-bold text-[9px] truncate">
-                  <span>{stats.numTracks}t</span>
-                  <span className="text-zinc-700">•</span>
-                  <span>{stats.durationStr}</span>
-                  <span className="text-zinc-700">•</span>
-                  <span className="text-zinc-300 font-black shrink-0">{stats.sizeStr}</span>
-                </div>
-
-                <button
-                  onClick={handleLightScan}
-                  disabled={isScanning}
-                  className={`ml-1 p-1.5 rounded-lg text-zinc-500 hover:text-orange-500 hover:bg-orange-500/10 transition-all cursor-pointer border-none ${isScanning ? 'animate-spin text-orange-500' : ''}`}
-                  title="Light Scan: Refresh music from default relays"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                </button>
-
-                <div className="lg:hidden flex items-center gap-1.5 ml-1">
-                  <div className="flex items-center gap-1 px-1.5 py-0.5 bg-white/5 border border-white/5 rounded text-[8px] font-bold text-zinc-400 tracking-tighter" title="Connected Relays count">
-                    <span className={`h-1 w-1 rounded-full ${connectionSettings.relays.filter((r: any) => r.status === 'connected').length > 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                    <span>{connectionSettings.relays.filter((r: any) => r.status === 'connected').length}/{connectionSettings.relays.length}R</span>
-                  </div>
-                  {activeTasks.length > 0 && (
-                    <div className="flex items-center gap-1 px-1.5 py-0.5 bg-orange-500/10 border border-orange-500/10 text-orange-400 rounded text-[8px] font-bold max-w-[80px] truncate" title={activeTasks[0].label}>
-                      <span className="h-1 w-1 rounded-full bg-orange-500 animate-ping" />
-                      <span className="truncate">{Math.round(activeTasks[0].progress)}%</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                {userProfile && userProfile.isGuest && (
-                  <button
-                    onClick={() => setShowOnboarding(true)}
-                    className="hidden md:flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-orange-500 to-rose-600 hover:from-orange-600 hover:to-rose-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg shadow-orange-500/20 cursor-pointer border-none"
-                  >
-                    <Sparkle className="w-3.5 h-3.5 fill-current" />
-                    Complete Profile
-                  </button>
-                )}
-
-                {userProfile ? (
-                  <button
-                    onClick={() => setShowLoginModal(true)}
-                    className="flex items-center gap-2.5 pl-1 pr-4 py-1 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-orange-500/40 rounded-full transition-all cursor-pointer group"
-                    title="Account Settings"
-                  >
-                    <img
-                      src={userProfile.picture || 'https://api.dicebear.com/7.x/bottts/svg?seed=identity'}
-                      alt={userProfile.name}
-                      className="w-7 h-7 rounded-full bg-[#20202A] border border-white/15 group-hover:border-orange-500/60 transition-all shrink-0"
-                      referrerPolicy="no-referrer"
-                    />
-                    <div className="text-left hidden sm:block">
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-xs font-bold text-white leading-none">{userProfile.name}</p>
-                        {userProfile.isGuest && (
-                          <span className="text-[8px] font-black text-orange-400 bg-orange-400/10 px-1.5 py-0.5 rounded border border-orange-400/20 uppercase tracking-tighter">Guest</span>
-                        )}
-                      </div>
-                      <p className="text-[10px] text-zinc-500 mt-0.5 font-mono">{userProfile.pubkey.slice(0, 8)}...</p>
-                    </div>
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => setShowLoginModal(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-orange-500/20 cursor-pointer border-none"
-                  >
-                    <Key className="w-3.5 h-3.5" />
-                    LOG IN
-                  </button>
-                )}
-              </div>
-            </header>
+            <AppHeader
+              stats={stats}
+              isScanning={isScanning}
+              activeTasks={activeTasks}
+              connectionSettings={connectionSettings}
+              handleLightScan={handleLightScan}
+              userProfile={userProfile}
+              setShowOnboarding={setShowOnboarding}
+              setShowLoginModal={setShowLoginModal}
+            />
 
             {/* Main central panel */}
             <main className="flex-1 overflow-y-auto px-4 sm:px-8 pt-4 pb-[calc(10rem+env(safe-area-inset-bottom))] sm:pt-6 sm:pb-32 lg:pb-32">
@@ -958,35 +861,15 @@ export default function App() {
         />
 
       {/* Mobile Bottom Navigation Bar */}
-      <div className="lg:hidden min-h-16 pb-[env(safe-area-inset-bottom)] border-t border-white/5 bg-[#16161E] flex items-center justify-around px-2 relative z-50 shrink-0">
-        {[
-          { tab: 'explore', icon: Compass, label: 'Explore', id: 'mobile-nav-explore' },
-          { tab: 'search', icon: SearchIcon, label: 'Search', id: 'mobile-nav-search' },
-          { tab: 'discover', icon: Radio, label: 'Feed', id: 'mobile-nav-feed' },
-          { tab: 'library', icon: Library, label: 'Library', id: 'mobile-nav-library' },
-          { tab: 'upload', icon: UploadCloud, label: 'Upload', id: 'mobile-nav-upload' },
-          { tab: 'settings', icon: Sliders, label: 'Config', id: 'mobile-nav-settings' },
-        ].map(({ tab, icon: Icon, label, id }) => (
-          <button
-            key={tab}
-            onClick={() => {
-              handleSetActiveTab(tab as any);
-              setSelectedPlaylist(null);
-              setNavAlbum(null); setNavArtist(null); setNavYear(null);
-              if (tab !== 'library') setViewingPubkey(null);
-            }}
-            className={`flex flex-col items-center justify-center flex-1 py-1 transition-all ${
-              activeTab === tab || (tab === 'library' && activeTab === 'playlist-detail')
-                ? 'text-orange-400 font-extrabold scale-105' 
-                : 'text-zinc-400 hover:text-white'
-            }`}
-            id={id}
-          >
-            <Icon className="w-5 h-5 mb-0.5" />
-            <span className="text-[9px] font-bold tracking-wide uppercase font-mono">{label}</span>
-          </button>
-        ))}
-      </div>
+      <MobileNavBar
+        activeTab={activeTab}
+        handleSetActiveTab={handleSetActiveTab}
+        setSelectedPlaylist={setSelectedPlaylist}
+        setNavAlbum={setNavAlbum}
+        setNavArtist={setNavArtist}
+        setNavYear={setNavYear}
+        setViewingPubkey={setViewingPubkey}
+      />
 
       {/* Slide Up Queue Panel Drawer */}
       {showQueueDrawer && (
@@ -1011,86 +894,35 @@ export default function App() {
         />
       )}
 
-      {/* Identity Modal */}
-      {showLoginModal && (
-        <IdentityModal
-          userProfile={userProfile}
-          setUserProfile={(profile) => {
-            setUserProfile(profile);
-            if (profile) {
-              setProfiles(prev => ({
-                ...prev,
-                [profile.pubkey]: profile
-              }));
-            }
-          }}
-          connectionSettings={connectionSettings}
-          onSaveConnectionSettings={handleSaveConnectionSettings}
-          onShowOnboarding={() => setShowOnboarding(true)}
-          onClose={() => { setShowLoginModal(false); }}
-        />
-      )}
-
-      {/* Track Information Hub */}
-      {trackMetadataModal && (
-        <TrackMetadataModal
-          track={trackMetadataModal}
-          isEditable={trackMetadataModal.pubkey === userProfile?.pubkey}
-          userProfile={userProfile}
-          allTracks={tracks}
-          profiles={profiles}
-          onSave={(updated) => {
-            setTracks(prev => upsertTrack(updated, prev, userProfile?.pubkey));
-            setTrackMetadataModal(null);
-          }}
-          onClose={() => setTrackMetadataModal(null)}
-        />
-      )}
-
-      {/* Album Information Hub */}
-      {albumMetadataModal && (
-        <AlbumMetadataModal
-          album={albumMetadataModal}
-          isEditable={albumMetadataModal.tracks.some(t => t.pubkey === userProfile?.pubkey)}
-          userProfile={userProfile}
-          allAlbums={allAlbums}
-          profiles={profiles}
-          onSave={(updatedTracks) => {
-            setTracks(prev => mergeTrackBatches(updatedTracks, prev, userProfile?.pubkey));
-            setAlbumMetadataModal(null);
-          }}
-          onClose={() => setAlbumMetadataModal(null)}
-        />
-      )}
-
-      {/* Edit Playlist Modal */}
-      {editingPlaylist && userProfile && (
-        <PlaylistEditor
-          playlist={editingPlaylist}
-          allTracks={tracks}
-          userProfile={userProfile as any}
-          communityPubkeys={communityPubkeys}
-          audioSettings={connectionSettings.audioSettings}
-          onSave={handleEditPlaylistSave}
-          onClose={() => setEditingPlaylist(null)}
-        />
-      )}
-
-      {/* Onboarding Modal */}
-      {showOnboarding && userProfile && (
-        <OnboardingModal
-          userProfile={userProfile}
-          onComplete={handleOnboardingComplete}
-          onClose={() => setShowOnboarding(false)}
-        />
-      )}
-
-      {/* Welcome Slideshow Modal */}
-      {showWelcomeModal && (
-        <WelcomeModal
-          onClose={handleCloseWelcomeModal}
-        />
-      )}
+      {/* Global Modals */}
+      <AppModals
+        showLoginModal={showLoginModal}
+        userProfile={userProfile}
+        setUserProfile={setUserProfile}
+        setProfiles={setProfiles}
+        connectionSettings={connectionSettings}
+        handleSaveConnectionSettings={handleSaveConnectionSettings}
+        setShowOnboarding={setShowOnboarding}
+        setShowLoginModal={setShowLoginModal}
+        trackMetadataModal={trackMetadataModal}
+        setTrackMetadataModal={setTrackMetadataModal}
+        tracks={tracks}
+        profiles={profiles}
+        setTracks={setTracks}
+        upsertTrack={upsertTrack}
+        albumMetadataModal={albumMetadataModal}
+        setAlbumMetadataModal={setAlbumMetadataModal}
+        allAlbums={allAlbums}
+        mergeTrackBatches={mergeTrackBatches}
+        editingPlaylist={editingPlaylist}
+        setEditingPlaylist={setEditingPlaylist}
+        communityPubkeys={communityPubkeys}
+        handleEditPlaylistSave={handleEditPlaylistSave}
+        showOnboarding={showOnboarding}
+        handleOnboardingComplete={handleOnboardingComplete}
+        showWelcomeModal={showWelcomeModal}
+        handleCloseWelcomeModal={handleCloseWelcomeModal}
+      />
 
       {/* Global Notifications */}
       <NotificationToast 
