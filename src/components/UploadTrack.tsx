@@ -16,7 +16,9 @@ import {
   Music, 
   UploadCloud, 
   History,
-  AlertTriangle
+  AlertTriangle,
+  CheckCircle,
+  Star
 } from 'lucide-react';
 import AlbumArt from './AlbumArt';
 import { Track, NostrProfile, UploadQueueItem } from '../types';

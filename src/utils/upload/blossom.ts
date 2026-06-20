@@ -22,7 +22,7 @@ export async function uploadFileWithRetry(
   const tryUpload = async (server: string): Promise<UploadFileResult> => {
     const report = await nostrClient.uploadToBlossom(file, sha256, onProgress, tempKey, server);
     return {
-      report: { ...report, reused: false },
+      report,
       url: report.url,
       server
     };

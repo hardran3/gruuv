@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback } from 'react';
+import React, { useRef, useEffect, useCallback } from 'react';
 import { parseAudioMetadata } from '../../utils/audio/metadata';
 import { calculateSHA256 } from '../../utils/audio/hash';
 import { getAllTracks } from '../../utils/db';

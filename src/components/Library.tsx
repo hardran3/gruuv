@@ -72,7 +72,6 @@ interface LibraryProps {
   libraryStats: { artists: number; albums: number; tracks: number };
 }
 
-type LibraryTab = 'profile' | 'artists' | 'albums' | 'playlists' | 'tracks';
 type SortOption = 'recent' | 'artist' | 'album' | 'year' | 'title';
 
 const LibraryView = memo(function LibraryView({
