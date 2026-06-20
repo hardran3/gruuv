@@ -160,7 +160,7 @@ export default function App() {
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
 
   // Upload state (lifted up to persist across tab switches)
-  const [, setIsUploading] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [uploadGlobalStatus, setUploadGlobalStatus] = useState<'idle' | 'uploading' | 'success' | 'err'>('idle');
   const [uploadSelectedIndex, setUploadSelectedIndex] = useState<number>(-1);
@@ -176,6 +176,21 @@ export default function App() {
     conversionWorkerRef.current = new Worker(new URL('./workers/upload.worker.ts', import.meta.url));
     return () => { conversionWorkerRef.current?.terminate(); };
   }, []);
+
+  // Prevent accidental page refresh/close while playing music or uploading files
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isPlaying || isUploading) {
+        e.preventDefault();
+        e.returnValue = '';
+        return '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [isPlaying, isUploading]);
 
   // Sync nostr client profile
   useEffect(() => {
