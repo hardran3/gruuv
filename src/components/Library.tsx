@@ -13,14 +13,15 @@ import {
   Music,
   ArrowLeft,
   MoreVertical,
-  Plus,
-  Tag
+  Plus
 } from 'lucide-react';
 import { Track, Playlist, NostrProfile, MusicalProfile, AlbumGroup } from '../types';
 import TrackList from './TrackList';
 import ArtistCollage from './ArtistCollage';
 import { sortTracks } from '../utils/grouping';
 import AlbumCard from './AlbumCard';
+import LibraryHeader from './library/LibraryHeader';
+import LibraryTabs, { LibraryTab } from './library/LibraryTabs';
 
 interface LibraryProps {
   isActive: boolean;
@@ -405,76 +406,30 @@ const LibraryView = memo(function LibraryView({
     onOpenArtist?.(artistName);
   };
 
-  const tabs: { id: LibraryTab; label: string; icon: any }[] = [
-    { id: 'profile', label: 'Profile', icon: Star },
-    { id: 'artists', label: 'Artists', icon: Users },
-    { id: 'albums', label: 'Albums', icon: Disc },
-    { id: 'playlists', label: 'Playlists', icon: Layers },
-    { id: 'tracks', label: 'Tracks', icon: Music },
-  ];
-
   if (!isActive) return null;
 
   return (
     <div className="space-y-6 text-left animate-fade-in min-h-screen pb-32">
       {/* Search & Tabs Header */}
       <div className="flex flex-col gap-6 bg-[#0F0F13]/95 backdrop-blur-xl pt-2 pb-4 px-1 border-b border-white/5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="relative flex-1 max-w-xl group">
-            <Tag className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 group-focus-within:text-orange-500 transition-colors" />
-            <input
-              type="text"
-              placeholder="Search your library..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-[#16161E] border border-white/5 rounded-2xl py-3 pl-12 pr-4 text-white focus:ring-2 focus:ring-orange-500/50 outline-none transition-all shadow-xl font-medium"
-            />
-          </div>
+        <LibraryHeader
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          isOtherUser={isOtherUser}
+          onLibraryModeChange={onLibraryModeChange}
+          libraryMode={libraryMode}
+        />
 
-          {!isOtherUser && onLibraryModeChange && (
-            <div className="flex p-1 bg-[#16161E] rounded-xl border border-white/5 shadow-lg shrink-0">
-              <button
-                onClick={() => onLibraryModeChange('personal')}
-                className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer border-none ${
-                  libraryMode === 'personal' ? 'bg-orange-500 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/5'
-                }`}
-              >
-                Personal
-              </button>
-              <button
-                onClick={() => onLibraryModeChange('community')}
-                className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer border-none ${
-                  libraryMode === 'community' ? 'bg-orange-500 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/5'
-                }`}
-              >
-                Community
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => {
-                setActiveTab(tab.id);
-                setSelectedAlbum(null);
-                setSelectedArtist(null);
-                setSelectedYear(null);
-                setPreviousTab(null);
-              }}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all shrink-0 border-none cursor-pointer ${
-                activeTab === tab.id && !selectedAlbum && !selectedArtist
-                  ? 'bg-white/10 text-white shadow-lg border border-white/10'
-                  : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/5'
-              }`}
-            >
-              <tab.icon className={`w-4 h-4 ${activeTab === tab.id && !selectedAlbum && !selectedArtist ? 'text-orange-500' : ''}`} />
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <LibraryTabs
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          setSelectedAlbum={setSelectedAlbum}
+          setSelectedArtist={setSelectedArtist}
+          setSelectedYear={setSelectedYear}
+          setPreviousTab={setPreviousTab}
+          selectedAlbum={selectedAlbum}
+          selectedArtist={selectedArtist}
+        />
       </div>
 
       {!isOtherUser && libraryMode === 'community' && userProfile?.pubkey && (
