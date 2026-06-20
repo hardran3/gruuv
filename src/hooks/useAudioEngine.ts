@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import { Track, NostrProfile } from '../types';
 import { nostrClient, bytesToHex } from '../utils/nostr';
 import { generateSecretKey, getPublicKey, finalizeEvent } from 'nostr-tools/pure';
 import { getTracksBySHA256 } from '../utils/db';
+import { useQueueManager } from './audio/useQueueManager';
+import { usePlaybackControls, AuthorityMode } from './audio/usePlaybackControls';
 
-export type AuthorityMode = 'local' | 'guest';
+export { type AuthorityMode };
 
 const getAllTrackSources = (track: Track): string[] => {
   const sources = new Set<string>();
@@ -48,55 +50,50 @@ const getPlayableUrl = (track: Track): string => {
 };
 
 export function useAudioEngine(userProfile: NostrProfile | null) {
-  const [currentTrack, setCurrentTrack] = useState<Track | null>(() => {
-    try {
-      const savedQueue = JSON.parse(localStorage.getItem('gruuv_local_queue') || '[]');
-      const savedIndex = parseInt(localStorage.getItem('gruuv_local_index') || '-1', 10);
-      if (savedIndex >= 0 && savedIndex < savedQueue.length) {
-        return savedQueue[savedIndex];
-      }
-    } catch (_) {}
-    return null;
-  });
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [volume, setVolume] = useState(0.8);
-  const [isMuted, setIsMuted] = useState(false);
-  const [seekCount, setSeekCount] = useState(0);
-  const [playbackSessionId, setPlaybackSessionId] = useState(0);
-  const [audioDuration, setAudioDuration] = useState(0);
-  const [repeatMode, setRepeatMode] = useState<'none' | 'one' | 'all'>(() => {
-    try {
-      return (localStorage.getItem('gruuv_local_repeat') as any) || 'none';
-    } catch (_) {
-      return 'none';
-    }
-  });
-  const [shuffleMode, setShuffleMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('gruuv_local_shuffle') === 'true';
-    } catch (_) {
-      return false;
-    }
-  });
-  const [queue, setQueue] = useState<Track[]>(() => {
-    try {
-      const saved = localStorage.getItem('gruuv_local_queue');
-      return saved ? JSON.parse(saved) : [];
-    } catch (_) {
-      return [];
-    }
-  });
-  const [currentIndex, setCurrentIndex] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('gruuv_local_index');
-      return saved ? parseInt(saved, 10) : -1;
-    } catch (_) {
-      return -1;
-    }
-  });
-  const [showQueueDrawer, setShowQueueDrawer] = useState(false);
-  const [authorityMode, setAuthorityMode] = useState<AuthorityMode>('local');
-  const [isLive, setIsLive] = useState(false);
+  const {
+    queue,
+    currentIndex,
+    currentTrack,
+    setQueue,
+    setCurrentIndex,
+    setCurrentTrack,
+    handleAddToQueue,
+    handlePlayNext,
+    handleRemoveFromQueue: rawRemoveFromQueue,
+    handleReorderQueue,
+    clearQueue,
+  } = useQueueManager();
+
+  const {
+    isPlaying,
+    setIsPlaying,
+    volume,
+    setVolume,
+    isMuted,
+    setIsMuted,
+    seekCount,
+    setSeekCount,
+    playbackSessionId,
+    setPlaybackSessionId,
+    audioDuration,
+    setAudioDuration,
+    repeatMode,
+    setRepeatMode,
+    shuffleMode,
+    setShuffleMode,
+    showQueueDrawer,
+    setShowQueueDrawer,
+    authorityMode,
+    setAuthorityMode,
+    isLive,
+    setIsLive,
+
+    handleToggleMute,
+    handleToggleRepeat,
+    handleToggleShuffle,
+    handleToggleQueue,
+    handleVolumeChange,
+  } = usePlaybackControls();
 
   // Refs for tracking background mirroring and current track state
   const mirrorAttemptsRef = useRef<Set<string>>(new Set());
@@ -322,64 +319,14 @@ export function useAudioEngine(userProfile: NostrProfile | null) {
   }, [queue, loadAndPlayIndex]);
 
   const handleRemoveFromQueue = useCallback((index: number) => {
-    const updated = [...queue];
-    updated.splice(index, 1);
-    setQueue(updated);
-
-    if (index === currentIndex) {
-      if (updated.length === 0) {
-        setCurrentIndex(-1);
-        setCurrentTrack(null);
+    rawRemoveFromQueue(index, (nextIdx) => {
+      if (nextIdx === -1) {
         audioRef.current?.pause();
       } else {
-        const nextIdx = index >= updated.length ? updated.length - 1 : index;
-        setCurrentIndex(nextIdx);
-        setCurrentTrack(updated[nextIdx]);
         loadAndPlayIndex(nextIdx);
       }
-    } else if (index < currentIndex) {
-      setCurrentIndex(currentIndex - 1);
-    }
-  }, [queue, currentIndex, loadAndPlayIndex]);
-
-  const handleReorderQueue = useCallback((newQueue: Track[]) => {
-    if (currentTrack) {
-      const newIndex = newQueue.findIndex(t => t.id === currentTrack.id);
-      if (newIndex !== -1) setCurrentIndex(newIndex);
-    }
-    setQueue(newQueue);
-  }, [currentTrack]);
-
-  const handleAddToQueue = useCallback((tracks: Track | Track[]) => {
-    const toAdd = Array.isArray(tracks) ? tracks : [tracks];
-    setQueue(prev => {
-      const newTracks = toAdd.filter(t => !prev.some(et => et.id === t.id));
-      return newTracks.length === 0 ? prev : [...prev, ...newTracks];
     });
-  }, []);
-
-  const handlePlayNext = useCallback((track: Track) => {
-    const newQueue = [...queue];
-    const existingIdx = newQueue.findIndex(t => t.id === track.id);
-    if (existingIdx !== -1) newQueue.splice(existingIdx, 1);
-    const insertAt = currentIndex + 1;
-    newQueue.splice(insertAt, 0, track);
-    setQueue(newQueue);
-    if (existingIdx !== -1 && existingIdx < currentIndex) {
-      setCurrentIndex(currentIndex - 1);
-    }
-  }, [queue, currentIndex]);
-
-  const handleToggleMute = useCallback(() => setIsMuted(prev => !prev), []);
-  const handleToggleRepeat = useCallback(() => {
-    setRepeatMode(prev => prev === 'none' ? 'all' : prev === 'all' ? 'one' : 'none');
-  }, []);
-  const handleToggleShuffle = useCallback(() => setShuffleMode(prev => !prev), []);
-  const handleToggleQueue = useCallback(() => setShowQueueDrawer(prev => !prev), []);
-  const handleVolumeChange = useCallback((volValue: number) => {
-    setVolume(volValue);
-    if (volValue > 0) setIsMuted(false);
-  }, []);
+  }, [rawRemoveFromQueue, loadAndPlayIndex]);
 
   const syncPosition = useCallback((seconds: number, status: 'PLAYING' | 'PAUSED') => {
     if (authorityMode !== 'guest') return;
