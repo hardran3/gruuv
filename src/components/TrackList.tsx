@@ -612,7 +612,7 @@ const TrackList = memo(function TrackList({
                                 <CheckCircle2 className="w-3.5 h-3.5 text-orange-500 shrink-0 opacity-50" title="In community library" />
                               )}
                               {track.format && (
-                                <div className="flex items-center gap-1 px-1 py-0.5 bg-white/5 rounded text-[7px] font-black text-zinc-500 uppercase tracking-tighter shrink-0 border border-white/5">
+                                <div className="hidden md:flex items-center gap-1 px-1 py-0.5 bg-white/5 rounded text-[7px] font-black text-zinc-500 uppercase tracking-tighter shrink-0 border border-white/5">
                                   <span>{normalizeFormat(track.format)}</span>
                                   {track.bitrate && <><span className="opacity-20">•</span><span>{parseInt(track.bitrate) >= 1000 ? (parseInt(track.bitrate)/1000).toFixed(1) + 'M' : track.bitrate.replace('kbps', '')}</span></>}
                                 </div>
