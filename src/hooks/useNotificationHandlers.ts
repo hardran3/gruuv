@@ -25,8 +25,17 @@ export function useNotificationHandlers({
 
   // Notify on track change
   const lastNotifiedTrackIdRef = useRef<string | null>(null);
+  const isFirstRenderRef = useRef(true);
   useEffect(() => {
-    if (currentTrack && currentTrack.id !== lastNotifiedTrackIdRef.current) {
+    if (!currentTrack) return;
+
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      lastNotifiedTrackIdRef.current = currentTrack.id;
+      return;
+    }
+
+    if (currentTrack.id !== lastNotifiedTrackIdRef.current) {
       lastNotifiedTrackIdRef.current = currentTrack.id;
       addNotification({
         type: 'playback',
