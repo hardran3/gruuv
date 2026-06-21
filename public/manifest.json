@@ -1,0 +1,17 @@
+{
+  "short_name": "gruuv",
+  "name": "gruuv - Decentralized Music",
+  "icons": [
+    {
+      "src": "/gruuv_logo.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#0F0F13",
+  "theme_color": "#F97316",
+  "display": "standalone",
+  "orientation": "portrait"
+}
