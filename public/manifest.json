@@ -3,8 +3,8 @@
   "name": "gruuv - Decentralized Music",
   "icons": [
     {
-      "src": "/gruuv_logo.png",
-      "type": "image/png",
+      "src": "/gruuv_pwa_icon.svg",
+      "type": "image/svg+xml",
       "sizes": "512x512",
       "purpose": "any maskable"
     }

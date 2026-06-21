@@ -7,7 +7,8 @@ const CACHE_NAME = 'gruuv-cache-v1';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
-  '/gruuv_logo.png'
+  '/gruuv_logo.png',
+  '/gruuv_pwa_icon.svg'
 ];
 
 self.addEventListener('install', (event) => {
