@@ -255,12 +255,12 @@ const TrackList = memo(function TrackList({
       {heroAlbum && heroAlbumData && (
         <div className="space-y-6 text-left animate-fade-in mb-8">
           <div className={`flex flex-col gap-6 border-b border-white/5 pb-8 ${activeAlbumMenuId === 'hero' || activeVersionMenuId === 'hero' ? 'relative z-50' : 'relative z-0'}`}>
-            <div className="flex flex-col md:flex-row items-end gap-6">
-              <AlbumArt src={heroAlbum.image} className="w-32 h-32 md:w-48 md:h-48 rounded-2xl object-cover shadow-2xl border border-white/5" alt={heroAlbum.name} />
+            <div className="flex flex-col md:flex-row items-start md:items-end gap-6">
+              <AlbumArt src={heroAlbum.image} className="w-32 h-32 md:w-48 md:h-48 rounded-2xl object-cover shadow-2xl border border-white/5 shrink-0 self-start md:self-auto" alt={heroAlbum.name} />
               
-              <div className="flex-1 space-y-2 md:pb-2">
-                <div className="flex items-center justify-between group/header">
-                  <h3 className="text-3xl md:text-5xl font-display font-black text-white tracking-tight">{heroAlbum.name}</h3>
+              <div className="flex-1 space-y-2 md:pb-2 w-full">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 group/header">
+                  <h3 className="text-3xl md:text-5xl font-display font-black text-white tracking-tight break-words">{heroAlbum.name}</h3>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button 
                       onClick={(e) => { e.stopPropagation(); onPlayAlbum?.(heroAlbumData.tracks); }}
@@ -363,20 +363,20 @@ const TrackList = memo(function TrackList({
           <div key={`${group.title || 'flat'}-${group.artist}-${gIdx}`}>
             {/* Album Header */}
             {showAlbumHeaders && group.title && !heroAlbum ? (
-              <div className={`flex items-end gap-4 px-4 py-8 bg-gradient-to-t from-white/2 to-transparent border-b border-white/5 mt-6 first:mt-0 ${
+              <div className={`flex flex-col sm:flex-row items-start sm:items-end gap-4 px-4 py-8 bg-gradient-to-t from-white/2 to-transparent border-b border-white/5 mt-6 first:mt-0 ${
                 activeAlbumMenuId === `${group.title}-${group.artist}` || activeVersionMenuId === `${group.title}-${group.artist}` 
                   ? 'relative z-50' 
                   : 'relative z-0'
               }`}>
                 <AlbumArt
                  src={group.image}
-                 className="w-24 h-24 md:w-32 md:h-32 rounded-xl object-cover shadow-2xl"
+                 className="w-24 h-24 md:w-32 md:h-32 rounded-xl object-cover shadow-2xl shrink-0 self-start sm:self-auto"
                  alt={group.title}
                 />
-                <div className="flex-1 space-y-1 pb-1">
+                <div className="flex-1 space-y-1 pb-1 w-full">
                   <p className="text-[10px] font-black text-orange-500 uppercase tracking-[0.2em]">Album Collection</p>
-                  <div className="flex items-center justify-between group/header">
-                    <h3 className="text-xl md:text-3xl font-display font-black text-white tracking-tight">{group.title}</h3>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 group/header">
+                    <h3 className="text-xl md:text-3xl font-display font-black text-white tracking-tight break-words">{group.title}</h3>
                     
                     {/* Album Actions Buttons */}
                     <div className="flex items-center gap-1.5 shrink-0">
