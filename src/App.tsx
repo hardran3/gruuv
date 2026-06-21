@@ -192,6 +192,29 @@ export default function App() {
     };
   }, [isPlaying, isUploading]);
 
+  // Auto-reconnect broken/inactive relays when page becomes visible or connectivity is restored
+  useEffect(() => {
+    const handleReconnectionCheck = () => {
+      if (document.visibilityState === 'visible') {
+        console.log('App visibility restored. Checking and reconnecting active relays...');
+        nostrClient.reconnectDisconnected();
+      }
+    };
+    
+    const handleOnline = () => {
+      console.log('Internet connection restored. Checking and reconnecting active relays...');
+      nostrClient.reconnectDisconnected();
+    };
+
+    document.addEventListener('visibilitychange', handleReconnectionCheck);
+    window.addEventListener('online', handleOnline);
+    
+    return () => {
+      document.removeEventListener('visibilitychange', handleReconnectionCheck);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, []);
+
   // Sync nostr client profile
   useEffect(() => {
     if (userProfile && userProfile.pubkey) nostrClient.setActiveProfile(userProfile);
@@ -500,9 +523,16 @@ export default function App() {
   if (isAppInitializing) {
     return (
       <div className="fixed inset-0 z-[1000] flex flex-col items-center justify-center bg-[#0F0F13] font-sans">
-        <div className="relative mb-12">
+        <div className="relative mb-12 flex items-center gap-4 animate-float select-none">
           <div className="absolute inset-0 bg-orange-500/20 blur-3xl animate-pulse rounded-full" />
-          <img src="/gruuv_logo.png" className="w-24 h-24 relative animate-float drop-shadow-[0_0_15px_rgba(249,115,22,0.4)]" alt="Logo" />
+          <div className="w-16 h-16 bg-gradient-to-br from-orange-400 to-rose-500 rounded-2xl flex items-center justify-center shrink-0 relative z-10 shadow-[0_0_20px_rgba(249,115,22,0.3)]">
+            <div className="w-8 h-8 bg-white rounded-full"></div>
+          </div>
+          <div className="relative z-10">
+            <h1 className="font-display font-black text-5xl tracking-tighter text-white uppercase leading-none">
+              gruu<span className="text-orange-400">v</span>
+            </h1>
+          </div>
         </div>
         <div className="flex flex-col items-center gap-4 animate-fade-in">
           <div className="flex items-center gap-2">
@@ -819,10 +849,10 @@ export default function App() {
                 onClick={() => setShowMobileChat(false)}
               />
             )}
-            
+
             <button
               onClick={() => setShowMobileChat(true)}
-              className="xl:hidden fixed bottom-32 right-4 z-50 w-14 h-14 bg-orange-500 rounded-full shadow-[0_8px_30px_rgba(249,115,22,0.4)] flex items-center justify-center text-white cursor-pointer"
+              className="hidden lg:flex xl:hidden fixed bottom-32 right-4 z-50 w-14 h-14 bg-orange-500 rounded-full shadow-[0_8px_30px_rgba(249,115,22,0.4)] items-center justify-center text-white cursor-pointer"
             >
               <MessageSquare className="w-6 h-6 fill-current" />
             </button>
@@ -874,7 +904,17 @@ export default function App() {
         userPubkey={userProfile?.pubkey}
         authorityMode={authorityMode}
         isLive={isLive}
-        />
+        activeLiveRoom={activeLiveRoom}
+        chat={activeLiveRoom ? liveChat.filter(m => (m as any).roomId === activeLiveRoom.id) : []}
+        profiles={profiles}
+        userProfile={userProfile}
+        onSendMessage={handleSendChatMessage}
+        onApproveRequest={onApproveRequest}
+        onRejectRequest={onRejectRequest}
+        handledRequests={handledRequests}
+        onToggleMobileChat={setShowMobileChat}
+        showMobileChat={showMobileChat}
+      />
 
       {/* Mobile Bottom Navigation Bar */}
       <MobileNavBar

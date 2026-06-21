@@ -329,6 +329,29 @@ export class NostrBlossomManager {
     this.client.connect();
   }
 
+  public reconnectDisconnected() {
+    const allRelays = this.getSettings().relays;
+    let anyChanged = false;
+    allRelays.forEach((relay, idx) => {
+      const ws = this.wsClients[idx];
+      const isFullyConnected = ws && ws.readyState === WebSocket.OPEN && relay.status === 'connected';
+      if (!isFullyConnected) {
+        console.log(`Relay connection to ${relay.url} is broken or inactive (readyState: ${ws ? ws.readyState : 'none'}). Reconnecting...`);
+        try {
+          if (ws) ws.close();
+        } catch (e) {}
+        this.wsClients[idx] = null;
+        relay.status = 'disconnected';
+        relay.connected = false;
+        anyChanged = true;
+        this.client.connectToRelay(relay, idx);
+      }
+    });
+    if (anyChanged) {
+      this.updateRelayStatus();
+    }
+  }
+
   public handleRelayMessage(rawMessage: string) {
     this.messageQueue.push(rawMessage);
     if (!this.isProcessingQueue) {

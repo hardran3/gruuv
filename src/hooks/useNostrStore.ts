@@ -13,7 +13,8 @@ import {
   saveTracksBatch, 
   savePlaylistsBatch, 
   saveProfilesBatch, 
-  CACHE_VERSION 
+  CACHE_VERSION,
+  clearMetadataCache
 } from '../utils/db';
 import {
   groupTracksIntoAlbums,
@@ -510,8 +511,21 @@ export function useNostrStore(
       const currentCacheVersion = parseInt(localStorage.getItem('gruuv_cache_version') || '0');
       if (currentCacheVersion < CACHE_VERSION) {
         console.log(`[DB] Cache version mismatch (${currentCacheVersion} < ${CACHE_VERSION}). Resetting local cache...`);
-        localStorage.removeItem('gruuv_has_run_before');
-        localStorage.removeItem('gruuv_last_sync_timestamp');
+        
+        // Remove all relay sync status keys
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && (key.startsWith('gruuv_has_run_before') || key.startsWith('gruuv_last_sync_timestamp'))) {
+            localStorage.removeItem(key);
+            i--; // Adjust index since we removed an item
+          }
+        }
+
+        try {
+          await clearMetadataCache();
+        } catch (err) {
+          console.error('[DB] Failed to clear IndexedDB cache stores:', err);
+        }
         localStorage.setItem('gruuv_cache_version', CACHE_VERSION.toString());
         window.location.reload();
         return;

@@ -23,11 +23,12 @@ import {
   Loader,
   Tag,
   Radio,
+  MessageSquare,
 } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import AlbumArt from './AlbumArt';
 import MobilePlayerDrawer from './MobilePlayerDrawer';
-import { Track, Playlist } from '../types';
+import { Track, Playlist, LiveRoom, LiveChatMessage, NostrProfile } from '../types';
 
 interface PlayerProps {
   currentTrack: Track | null;
@@ -56,6 +57,16 @@ interface PlayerProps {
   userPubkey?: string;
   authorityMode?: 'local' | 'guest';
   isLive?: boolean;
+  activeLiveRoom?: LiveRoom | null;
+  chat?: LiveChatMessage[];
+  profiles?: Record<string, NostrProfile>;
+  userProfile?: NostrProfile | null;
+  onSendMessage?: (msg: string) => void;
+  onApproveRequest?: (msg: LiveChatMessage) => void;
+  onRejectRequest?: (msg: LiveChatMessage) => void;
+  handledRequests?: Set<string>;
+  onToggleMobileChat?: (show: boolean) => void;
+  showMobileChat?: boolean;
 }
 
 const Player = memo(function PlayerComponent({
@@ -84,7 +95,17 @@ const Player = memo(function PlayerComponent({
   queueLength,
   userPubkey,
   authorityMode = 'local',
-  isLive = false
+  isLive = false,
+  activeLiveRoom = null,
+  chat = [],
+  profiles = {},
+  userProfile = null,
+  onSendMessage,
+  onApproveRequest,
+  onRejectRequest,
+  handledRequests,
+  onToggleMobileChat,
+  showMobileChat = false
 }: PlayerProps) {
   const isGuest = authorityMode === 'guest';
   const [showPlaylistMenu, setShowPlaylistMenu] = useState(false);
@@ -97,6 +118,7 @@ const Player = memo(function PlayerComponent({
   const [duration, setDuration] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [drawerInitialTab, setDrawerInitialTab] = useState<'player' | 'chat'>('player');
 
   const lastProgressUpdateRef = useRef<number>(0);
   const prevQueueLength = useRef(queueLength);
@@ -306,11 +328,23 @@ const Player = memo(function PlayerComponent({
           />
         </div>
 
-        <div className="h-[4.25rem] bg-[#12121A]/95 backdrop-blur-xl border-t border-white/5 flex items-center gap-2 px-3 shadow-[0_-4px_20px_rgba(0,0,0,0.5)]">
+        <div className="h-[4.25rem] bg-[#12121A]/90 backdrop-blur-xl border-t border-white/5 flex items-center gap-2 px-3 shadow-[0_-4px_20px_rgba(0,0,0,0.5)] overflow-hidden relative">
+          {/* Dynamic ambient playbar background matching album art */}
+          <div className="absolute inset-0 z-0 opacity-15 filter blur-2xl pointer-events-none scale-150 overflow-hidden select-none">
+            {currentTrack?.image ? (
+              <img src={currentTrack.image} className="w-full h-full object-cover" alt="" />
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-orange-600/30 to-rose-600/30" />
+            )}
+          </div>
+
           {/* Album art — taps open drawer */}
           <button
-            onClick={() => setIsDrawerOpen(true)}
-            className="relative shrink-0 w-11 h-11 rounded-xl overflow-hidden bg-[#20202A] border border-white/5 shadow-lg cursor-pointer"
+            onClick={() => {
+              setDrawerInitialTab('player');
+              setIsDrawerOpen(true);
+            }}
+            className="relative z-10 shrink-0 w-11 h-11 rounded-xl overflow-hidden bg-[#20202A] border border-white/5 shadow-lg cursor-pointer"
             aria-label="Expand player"
           >
             {currentTrack ? (
@@ -329,8 +363,11 @@ const Player = memo(function PlayerComponent({
 
           {/* Title + artist — taps open drawer */}
           <button
-            onClick={() => setIsDrawerOpen(true)}
-            className="flex-1 min-w-0 text-left cursor-pointer"
+            onClick={() => {
+              setDrawerInitialTab('player');
+              setIsDrawerOpen(true);
+            }}
+            className="relative z-10 flex-1 min-w-0 text-left cursor-pointer"
             aria-label="Expand player"
           >
             {currentTrack ? (
@@ -347,11 +384,11 @@ const Player = memo(function PlayerComponent({
           </button>
 
           {/* Controls: play/pause · next · queue */}
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="relative z-10 flex items-center gap-0.5 shrink-0">
             <button
               onClick={onTogglePlay}
               disabled={(!currentTrack && queueLength === 0) || isGuest}
-              className="w-10 h-10 flex items-center justify-center rounded-full text-white bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              className="w-10 h-10 flex items-center justify-center rounded-full text-white bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer smooth-gpu"
               aria-label={isPlaying ? 'Pause' : 'Play'}
               id="mobile-mini-play-pause"
             >
@@ -369,6 +406,20 @@ const Player = memo(function PlayerComponent({
             >
               <SkipForward className="w-5 h-5 fill-current" />
             </button>
+
+            {activeLiveRoom && (
+              <button
+                onClick={() => {
+                  setDrawerInitialTab('chat');
+                  setIsDrawerOpen(true);
+                }}
+                className="relative w-10 h-10 flex items-center justify-center rounded-full transition-all cursor-pointer text-zinc-450 hover:text-white"
+                aria-label="Toggle chat"
+                id="mobile-mini-chat"
+              >
+                <MessageSquare className="w-5 h-5" />
+              </button>
+            )}
 
             <button
               onClick={onShowQueue}
@@ -391,10 +442,19 @@ const Player = memo(function PlayerComponent({
 
       {/* ── DESKTOP FULL PLAYER BAR (lg+) ── */}
       <div 
-        className="hidden lg:flex h-24 bg-[#12121A]/95 backdrop-blur-xl border-t border-white/5 px-6 items-center justify-between fixed bottom-0 left-0 right-0 z-40 select-none shadow-[0_-8px_30px_rgba(0,0,0,0.5)]"
+        className="hidden lg:flex h-24 bg-[#12121A]/90 backdrop-blur-xl border-t border-white/5 px-6 items-center justify-between fixed bottom-0 left-0 right-0 z-40 select-none shadow-[0_-8px_30px_rgba(0,0,0,0.5)] overflow-hidden"
       >
+        {/* Dynamic ambient playbar background matching album art */}
+        <div className="absolute inset-0 z-0 opacity-15 filter blur-2xl pointer-events-none scale-150 overflow-hidden select-none">
+          {currentTrack?.image ? (
+            <img src={currentTrack.image} className="w-full h-full object-cover" alt="" />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-orange-600/30 to-rose-600/30" />
+          )}
+        </div>
+
         {/* Track info block */}
-        <div className="flex items-center gap-4 w-1/4 max-w-[340px] truncate">
+        <div className="relative z-10 flex items-center gap-4 w-1/4 max-w-[340px] truncate">
           <div className="relative group w-14 h-14 rounded-lg bg-[#20202A] border border-white/5 flex-shrink-0 overflow-hidden shadow-lg">
             {currentTrack ? (
               <>
@@ -497,7 +557,7 @@ const Player = memo(function PlayerComponent({
         </div>
 
         {/* Main audio controls + progress lines */}
-        <div className="flex flex-col items-center flex-1 max-w-[650px] px-2 sm:px-8" onClick={(e) => e.stopPropagation()}>
+        <div className="relative z-10 flex flex-col items-center flex-1 max-w-[650px] px-2 sm:px-8" onClick={(e) => e.stopPropagation()}>
           <div className="flex items-center gap-3 sm:gap-5">
             {/* Shuffle button */}
             <button
@@ -524,7 +584,7 @@ const Player = memo(function PlayerComponent({
             <button
               onClick={(e) => { e.stopPropagation(); onTogglePlay(); }}
               disabled={(!currentTrack && queueLength === 0) || isGuest}
-              className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 transition-transform shadow-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 transition-transform shadow-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed smooth-gpu"
               id="player-control-play-pause"
             >
               {isPlaying ? (
@@ -586,7 +646,7 @@ const Player = memo(function PlayerComponent({
         </div>
 
         {/* Right-aligned meta-actions (Volume, Queue, Like, Zap) */}
-        <div className="hidden lg:flex items-center gap-1 sm:gap-3 w-1/4 justify-end" onClick={(e) => e.stopPropagation()}>
+        <div className="relative z-10 hidden lg:flex items-center gap-1 sm:gap-3 w-1/4 justify-end" onClick={(e) => e.stopPropagation()}>
           {/* Like button */}
           <button
             onClick={(e) => {
@@ -738,6 +798,15 @@ const Player = memo(function PlayerComponent({
             likesCount={currentLikesCount}
             isLoading={isLoading}
             isGuest={isGuest}
+            activeLiveRoom={activeLiveRoom}
+            chat={chat}
+            profiles={profiles}
+            userProfile={userProfile}
+            onSendMessage={onSendMessage}
+            onApproveRequest={onApproveRequest}
+            onRejectRequest={onRejectRequest}
+            handledRequests={handledRequests}
+            initialTab={drawerInitialTab}
           />
         )}
       </AnimatePresence>

@@ -7,8 +7,7 @@ import React, { useState, memo, useRef, useMemo } from 'react';
 import { 
   Sliders, Server, Cpu, Trash2, RefreshCcw, 
   Globe, HardDrive, 
-  Activity, HeartPulse, Search, 
-  CheckCircle2, ChevronDown, ChevronRight
+  Activity, ChevronDown, ChevronRight
 } from 'lucide-react';
 import { ConnectionSettings, NostrRelay, Track, NostrProfile } from '../types';
 import { nostrClient, DEFAULT_BLOSSOM_SERVERS } from '../utils/nostr';
@@ -176,101 +175,7 @@ const Settings = memo(function Settings({
   const [isScanning, setIsScanning] = useState(false);
   const [scanStats, setScanStats] = useState<{ relays: number, totalRelays: number, events: number, status: string } | null>(null);
 
-  // Health Check states
-  const [isCheckingHealth, setIsCheckingHealth] = useState(false);
-  const [healthStats, setHealthStats] = useState<{ checked: number, dead: number, total: number, deadTracks: Track[] } | null>(null);
-  const stopHealthCheckRef = useRef(false);
 
-  const handleCheckHealth = async () => {
-    if (isCheckingHealth) return;
-    
-    const tracksToCheck = tracks.filter(t => t.url && !t.deleted);
-    if (tracksToCheck.length === 0) {
-      alert('No tracks found to check.');
-      return;
-    }
-
-    setIsCheckingHealth(true);
-    stopHealthCheckRef.current = false;
-    const stats = { checked: 0, dead: 0, total: tracksToCheck.length, deadTracks: [] as Track[] };
-    setHealthStats({ ...stats });
-
-    const BATCH_SIZE = 8;
-    for (let i = 0; i < tracksToCheck.length; i += BATCH_SIZE) {
-      if (stopHealthCheckRef.current) break;
-
-      const batch = tracksToCheck.slice(i, i + BATCH_SIZE);
-      await Promise.all(batch.map(async (track) => {
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 7000);
-          
-          const res = await fetch(track.url, { 
-            method: 'GET', // Use GET with Range to bypass edge cache "lies"
-            mode: 'cors',
-            cache: 'no-store',
-            credentials: 'omit',
-            redirect: 'manual',
-            headers: {
-              'Range': 'bytes=0-0'
-            },
-            signal: controller.signal
-          });
-          clearTimeout(timeoutId);
-
-          const contentType = (res.headers.get('content-type') || '').toLowerCase();
-          const isHtml = contentType.includes('text/html');
-
-          // 206 = Partial Content (returned for Range requests)
-          // 200 = Full Content (returned if server doesn't support Range but sends file)
-          if ((res.status === 206 || res.status === 200) && !isHtml) {
-            // Valid track
-          } else {
-            console.warn(`Health check FAILED for "${track.title}": Status ${res.status}${isHtml ? ' (HTML Redirect)' : ''}`, track.url);
-            stats.dead++;
-            stats.deadTracks.push(track);
-          }
-        } catch (e) {
-          console.warn(`Health check ERROR for "${track.title}":`, e, track.url);
-          stats.dead++;
-          stats.deadTracks.push(track);
-        }
-        stats.checked++;
-      }));
-
-      setHealthStats({ ...stats });
-      // UI Yield
-      await new Promise(r => setTimeout(r, 20));
-    }
-    setIsCheckingHealth(false);
-  };
-
-  const handleStopHealthCheck = () => {
-    stopHealthCheckRef.current = true;
-    setIsCheckingHealth(false);
-  };
-
-  const handleAltSearch = (track: Track) => {
-    if (!track.sha256) {
-      alert('Track missing SHA256, cannot search for alternatives.');
-      return;
-    }
-    
-    const alternatives = tracks.filter(t => 
-      t.sha256 === track.sha256 && 
-      t.url !== track.url && 
-      !t.deleted
-    );
-    
-    if (alternatives.length > 0) {
-      const serverNames = alternatives.map(a => {
-        try { return new URL(a.url).hostname; } catch { return 'Unknown'; }
-      });
-      alert(`Found ${alternatives.length} alternative links on: ${Array.from(new Set(serverNames)).join(', ')}. Search for this song in the Global Feed to find and import them.`);
-    } else {
-      alert('No alternative links found for this specific file on the network yet.');
-    }
-  };
 
   const handleDeepScan = async () => {
     if (isScanning) return;
@@ -730,102 +635,6 @@ const Settings = memo(function Settings({
             </div>
 
             <div className="space-y-6">
-              {/* Song Health Check Section */}
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 py-2 border-b border-white/5 pb-6">
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-zinc-200">Library Health Check</p>
-                  <p className="text-[10px] text-zinc-500 max-w-lg">
-                    Scans your library tracks to ensure their audio files are still hosted and accessible. 
-                    Detects dead links caused by server removals or outages.
-                  </p>
-                  {healthStats && (
-                    <div className="mt-3 space-y-3">
-                      {/* Progress Bar */}
-                      <div className="w-full bg-black/40 rounded-full h-1.5 border border-white/5 overflow-hidden">
-                        <div 
-                          className="h-full bg-orange-500 transition-all duration-300" 
-                          style={{ width: `${Math.round((healthStats.checked / healthStats.total) * 100)}%` }}
-                        />
-                      </div>
-                      
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-4 text-[9px] font-mono text-zinc-400 uppercase tracking-wider font-bold">
-                          <span>Checked: {healthStats.checked} / {healthStats.total}</span>
-                          <span className={healthStats.dead > 0 ? 'text-rose-400' : 'text-emerald-400'}>
-                            Dead Links: {healthStats.dead}
-                          </span>
-                        </div>
-                        {healthStats.checked === healthStats.total && healthStats.dead === 0 && (
-                          <div className="flex items-center gap-1.5 text-[9px] text-emerald-400 font-black uppercase">
-                            <CheckCircle2 className="w-3 h-3" />
-                            Library is Healthy
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Dead Tracks List */}
-                      {healthStats.deadTracks.length > 0 && (
-                        <div className="bg-[#12121A] rounded-xl border border-white/5 overflow-hidden max-h-[200px] flex flex-col">
-                          <div className="p-2 border-b border-white/5 bg-black/20 flex items-center justify-between">
-                            <span className="text-[8px] font-black text-rose-400 uppercase tracking-widest ml-1">Detected Dead Tracks</span>
-                            <button 
-                              onClick={() => setHealthStats(null)}
-                              className="text-[8px] font-bold text-zinc-500 hover:text-white uppercase bg-transparent border-none cursor-pointer px-2"
-                            >
-                              Clear
-                            </button>
-                          </div>
-                          <div className="overflow-y-auto p-1 divide-y divide-white/5">
-                            {healthStats.deadTracks.map((track) => (
-                              <div key={track.id} className="p-2 flex items-center justify-between gap-3 group">
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-[10px] font-bold text-zinc-200 truncate">{track.title}</p>
-                                  <p className="text-[8px] text-zinc-500 font-medium truncate">{track.artist}</p>
-                                </div>
-                                <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <button 
-                                    onClick={() => window.open(`https://njump.me/${track.id}`, '_blank')}
-                                    className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer border-none"
-                                    title="Open in njump"
-                                  >
-                                    <Globe className="w-3 h-3" />
-                                  </button>
-                                  <button 
-                                    onClick={() => handleAltSearch(track)}
-                                    className="p-1.5 rounded-lg bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 hover:text-orange-300 transition-all cursor-pointer border-none"
-                                    title="Search for alternatives"
-                                  >
-                                    <Search className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {isCheckingHealth && (
-                    <button
-                      onClick={handleStopHealthCheck}
-                      className="py-2.5 px-4 bg-rose-500/20 text-rose-400 font-extrabold text-[10px] rounded-xl hover:bg-rose-500/30 cursor-pointer transition-all uppercase tracking-widest border border-rose-500/20"
-                    >
-                      Stop
-                    </button>
-                  )}
-                  <button
-                    onClick={handleCheckHealth}
-                    disabled={isCheckingHealth}
-                    className="py-2.5 px-4 bg-orange-500 text-white font-extrabold text-[10px] rounded-xl hover:bg-orange-655 cursor-pointer transition-all disabled:opacity-30 disabled:hover:bg-orange-500 uppercase tracking-widest flex items-center gap-2 border-none"
-                  >
-                    {isCheckingHealth ? <HeartPulse className="w-3.5 h-3.5" /> : <Activity className="w-3.5 h-3.5" />}
-                    {isCheckingHealth ? 'Checking...' : 'Check Health'}
-                  </button>
-                </div>
-              </div>
-
               {/* Deep Scan Section */}
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 py-2">
                 <div className="space-y-1">

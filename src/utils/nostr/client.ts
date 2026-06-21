@@ -770,7 +770,8 @@ export class ClientManager {
   }
 
   private async syncRelayOnConnect(ws: WebSocket, url: string) {
-    const hasRunBefore = localStorage.getItem('gruuv_has_run_before') === 'true';
+    const relayKey = url.toLowerCase().replace(/\/$/, '').replace(/[^a-zA-Z0-9]/g, '_');
+    const hasRunBefore = localStorage.getItem(`gruuv_has_run_before_${relayKey}`) === 'true';
     
     // Increment active syncs count
     this.core.activeSyncs++;
@@ -779,8 +780,8 @@ export class ClientManager {
       if (!hasRunBefore) {
         console.log(`[Sync] Starting automated historical light scan on relay: ${url}`);
         await this.scanSingleRelay(ws);
-        // Mark that at least one scan has run successfully
-        localStorage.setItem('gruuv_has_run_before', 'true');
+        // Mark that at least one scan has run successfully for this relay
+        localStorage.setItem(`gruuv_has_run_before_${relayKey}`, 'true');
       } else {
         const lastTs = parseInt(localStorage.getItem('gruuv_last_sync_timestamp') || '0');
         if (lastTs > 0) {
