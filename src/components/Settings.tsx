@@ -20,6 +20,7 @@ interface SettingsProps {
   onResetLibrary: () => void;
   tracks: Track[];
   profiles: Record<string, NostrProfile>;
+  userProfile?: NostrProfile | null;
 }
 
 type TabType = 'general' | 'servers' | 'advanced';
@@ -29,10 +30,17 @@ const Settings = memo(function Settings({
   onSaveConnectionSettings,
   onResetLibrary,
   tracks,
-  profiles
+  profiles,
+  userProfile
 }: SettingsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('general');
   const [isStatsOpen, setIsStatsOpen] = useState(false);
+
+  // Relay and Blossom publishing states
+  const [isPublishingRelays, setIsPublishingRelays] = useState(false);
+  const [publishRelaysStatus, setPublishRelaysStatus] = useState<string | null>(null);
+  const [isPublishingBlossom, setIsPublishingBlossom] = useState(false);
+  const [publishBlossomStatus, setPublishBlossomStatus] = useState<string | null>(null);
 
   // Extract base protocol + host from a URL for origin comparisons
   const getHostOrigin = (urlStr?: string): string | null => {
@@ -149,6 +157,15 @@ const Settings = memo(function Settings({
       percent: (songCount / maxSongsInDist) * 100
     }));
   }, [tracks]);
+
+  // 3. Discovered / User Profile Relays sorted to the top
+  const sortedRelays = useMemo(() => {
+    return [...connectionSettings.relays].sort((a, b) => {
+      const aTransient = a.isTransient ? 1 : 0;
+      const bTransient = b.isTransient ? 1 : 0;
+      return bTransient - aTransient;
+    });
+  }, [connectionSettings.relays]);
 
 
   // Relay & Blossom states
@@ -345,6 +362,45 @@ const Settings = memo(function Settings({
     });
   };
 
+  const handlePublishRelays = async () => {
+    if (isPublishingRelays) return;
+    if (!confirm('Are you sure you want to publish your relay configuration (Kind 10002) to the Nostr network?')) return;
+    setIsPublishingRelays(true);
+    setPublishRelaysStatus('Publishing...');
+    try {
+      const relayUrls = connectionSettings.relays.map(r => r.url);
+      const report = await nostrClient.publishRelayList(relayUrls);
+      const okCount = report.results.filter(r => r.status === 'ok').length;
+      setPublishRelaysStatus(`Published to ${okCount}/${report.results.length} relays!`);
+      setTimeout(() => setPublishRelaysStatus(null), 4000);
+    } catch (err: any) {
+      console.error('Failed to publish relays:', err);
+      setPublishRelaysStatus('Failed to publish list');
+      setTimeout(() => setPublishRelaysStatus(null), 4000);
+    } finally {
+      setIsPublishingRelays(false);
+    }
+  };
+
+  const handlePublishBlossom = async () => {
+    if (isPublishingBlossom) return;
+    if (!confirm('Are you sure you want to publish your Blossom media server configuration (Kind 10063) to the Nostr network?')) return;
+    setIsPublishingBlossom(true);
+    setPublishBlossomStatus('Publishing...');
+    try {
+      const report = await nostrClient.publishBlossomList(connectionSettings.blossomServers);
+      const okCount = report.results.filter(r => r.status === 'ok').length;
+      setPublishBlossomStatus(`Published to ${okCount}/${report.results.length} relays!`);
+      setTimeout(() => setPublishBlossomStatus(null), 4000);
+    } catch (err: any) {
+      console.error('Failed to publish Blossom servers:', err);
+      setPublishBlossomStatus('Failed to publish list');
+      setTimeout(() => setPublishBlossomStatus(null), 4000);
+    } finally {
+      setIsPublishingBlossom(false);
+    }
+  };
+
   return (
     <div className="max-w-4xl mx-auto space-y-6 text-left font-sans animate-fade-in pb-12">
       
@@ -519,7 +575,7 @@ const Settings = memo(function Settings({
               </form>
 
               <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-1">
-                {connectionSettings.relays.map((relay) => (
+                {sortedRelays.map((relay) => (
                   <div 
                     key={relay.url}
                     className="flex items-center justify-between p-3 rounded-xl bg-[#20202A] text-xs font-mono select-none"
@@ -534,7 +590,7 @@ const Settings = memo(function Settings({
                         {relay.url}
                         {relay.isTransient && (
                           <span className="ml-2 text-[8px] text-zinc-500 italic font-bold uppercase tracking-wider">
-                            (Discovered)
+                            (User Profile / Discovered)
                           </span>
                         )}
                       </span>
@@ -551,6 +607,28 @@ const Settings = memo(function Settings({
                   </div>
                 ))}
               </div>
+
+              {userProfile && !userProfile.isGuest ? (
+                <button
+                  type="button"
+                  disabled={isPublishingRelays}
+                  onClick={handlePublishRelays}
+                  className="w-full mt-3 py-2.5 px-4 bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-[10px] rounded-xl cursor-pointer transition-all disabled:opacity-50 uppercase tracking-widest flex items-center justify-center gap-2 border-none"
+                >
+                  {isPublishingRelays ? (
+                    <RefreshCcw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Globe className="w-3.5 h-3.5" />
+                  )}
+                  {publishRelaysStatus || 'Publish Relay List to Nostr (Kind 10002)'}
+                </button>
+              ) : (
+                <p className="text-[9px] text-zinc-550 italic font-bold uppercase tracking-wider mt-3 text-center">
+                  {userProfile?.isGuest 
+                    ? 'Guest profiles cannot publish to relays' 
+                    : 'Please log in to publish relays to the network'}
+                </p>
+              )}
             </div>
 
             {/* Blossom Servers */}
@@ -615,6 +693,28 @@ const Settings = memo(function Settings({
                   );
                 })}
               </div>
+
+              {userProfile && !userProfile.isGuest ? (
+                <button
+                  type="button"
+                  disabled={isPublishingBlossom}
+                  onClick={handlePublishBlossom}
+                  className="w-full mt-3 py-2.5 px-4 bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-[10px] rounded-xl cursor-pointer transition-all disabled:opacity-50 uppercase tracking-widest flex items-center justify-center gap-2 border-none"
+                >
+                  {isPublishingBlossom ? (
+                    <RefreshCcw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <HardDrive className="w-3.5 h-3.5" />
+                  )}
+                  {publishBlossomStatus || 'Publish Blossom Servers to Nostr (Kind 10063)'}
+                </button>
+              ) : (
+                <p className="text-[9px] text-zinc-550 italic font-bold uppercase tracking-wider mt-3 text-center">
+                  {userProfile?.isGuest 
+                    ? 'Guest profiles cannot publish to Blossom servers' 
+                    : 'Please log in to publish Blossom servers to the network'}
+                </p>
+              )}
             </div>
           </div>
         )}

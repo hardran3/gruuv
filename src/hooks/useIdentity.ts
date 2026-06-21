@@ -75,6 +75,13 @@ export function useIdentity() {
     }
   }, [userProfile]);
 
+  // Synchronize settings updates from nostrClient in real-time
+  useEffect(() => {
+    nostrClient.registerSettingsCallback((newSettings) => {
+      setConnectionSettings(newSettings);
+    });
+  }, []);
+
   const handleSaveConnectionSettings = useCallback((settings: ConnectionSettings) => {
     setConnectionSettings(settings);
     nostrClient.saveSettings(settings);

@@ -354,27 +354,29 @@ export class ParserManager {
               }
             }
 
-            let changed = false;
-            discovered.forEach(dr => {
-              const normalizedUrl = dr.url.toLowerCase().replace(/\/$/, '');
-              const allCurrentRelays = this.core.getSettings().relays;
-              const exists = allCurrentRelays.some(
-                r => r.url.toLowerCase().replace(/\/$/, '') === normalizedUrl
-              );
-
-              if (!exists) {
-                const newRelay: NostrRelay = { 
-                  url: dr.url, 
-                  connected: false, 
-                  status: 'disconnected',
-                  isTransient: true 
-                };
-                this.core.transientRelays.push(newRelay);
-                const newIdx = this.core.connectionSettings.relays.length + this.core.transientRelays.length - 1;
-                this.core.connectToRelay(newRelay, newIdx);
-                changed = true;
-              }
-            });
+             let changed = false;
+             discovered.forEach(dr => {
+               if (!dr.write) return; // only process write relays
+               
+               const normalizedUrl = dr.url.toLowerCase().replace(/\/$/, '');
+               const allCurrentRelays = this.core.getSettings().relays;
+               const exists = allCurrentRelays.some(
+                 r => r.url.toLowerCase().replace(/\/$/, '') === normalizedUrl
+               );
+ 
+               if (!exists) {
+                 const newRelay: NostrRelay = { 
+                   url: dr.url, 
+                   connected: false, 
+                   status: 'disconnected',
+                   isTransient: true 
+                 };
+                 this.core.transientRelays.push(newRelay);
+                 const newIdx = this.core.connectionSettings.relays.length + this.core.transientRelays.length - 1;
+                 this.core.connectToRelay(newRelay, newIdx);
+                 changed = true;
+               }
+             });
 
             if (changed) {
               this.core.updateRelayStatus();

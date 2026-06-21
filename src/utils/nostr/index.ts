@@ -228,6 +228,7 @@ export class NostrBlossomManager {
     localStorage.removeItem('gruuv_active_profile');
     this.parser.handlePubkeyChange('');
     this.reconnectAll();
+    this.updateRelayStatus();
   }
 
   public setActivePubkey(pubkey: string) {
@@ -442,6 +443,8 @@ export class NostrBlossomManager {
   public likeTrack(t: Track) { return this.publish.likeTrack(t); }
   public broadcastExistingTrack(t: Track, p: NostrProfile) { return this.publish.broadcastExistingTrack(t, p); }
   public retryBroadcast(t: any, p: NostrProfile) { return this.publish.retryBroadcast(t, p); }
+  public publishRelayList(relays: string[]) { return this.publish.publishRelayList(relays); }
+  public publishBlossomList(servers: string[]) { return this.publish.publishBlossomList(servers); }
 }
 
 export const nostrClient = new NostrBlossomManager();

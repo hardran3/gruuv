@@ -86,6 +86,23 @@ export default function OnboardingModal({
     setIsUploading(true);
     try {
       await nostrClient.updateProfile(updated);
+
+      // Publish initial relays and Blossom server configurations to Nostr
+      const relays = nostrClient.getSettings().relays.map(r => r.url);
+      const servers = nostrClient.getSettings().blossomServers;
+
+      try {
+        await nostrClient.publishRelayList(relays);
+      } catch (rErr) {
+        console.error('Failed to publish initial relay list on onboarding:', rErr);
+      }
+
+      try {
+        await nostrClient.publishBlossomList(servers);
+      } catch (bErr) {
+        console.error('Failed to publish initial Blossom server list on onboarding:', bErr);
+      }
+
       onComplete(updated);
     } catch (err) {
       console.error('Failed to update network profile:', err);

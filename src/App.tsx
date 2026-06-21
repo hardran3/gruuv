@@ -803,6 +803,7 @@ export default function App() {
                   onResetLibrary={handleResetLibrary}
                   tracks={tracks}
                   profiles={profiles}
+                  userProfile={userProfile}
                 />
               </div>
             </div>

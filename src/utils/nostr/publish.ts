@@ -189,4 +189,12 @@ export class PublishManager {
   public async retryBroadcast(trackData: any, authorProfile: NostrProfile): Promise<PublishReport | null> {
     return trackPub.retryBroadcast(this.core, trackData, authorProfile);
   }
+
+  public async publishRelayList(relays: string[]): Promise<any> {
+    return profilePub.publishRelayList(this.core, relays);
+  }
+
+  public async publishBlossomList(servers: string[]): Promise<any> {
+    return profilePub.publishBlossomList(this.core, servers);
+  }
 }
