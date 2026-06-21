@@ -74,10 +74,24 @@ export function useNostrStore(
         // Sanitize icon: OS tray often can't handle local blob: URLs (especially Linux/KDE)
         const icon = (n.image && !n.image.startsWith('blob:')) ? n.image : '/gruuv_logo.png';
         
-        new Notification(n.title, {
-          body: n.message,
-          icon
-        });
+        try {
+          new Notification(n.title, {
+            body: n.message,
+            icon
+          });
+        } catch (e) {
+          console.warn('[Notification] Failed to construct Notification (falling back to ServiceWorker):', e);
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.ready.then(registration => {
+              registration.showNotification(n.title, {
+                body: n.message,
+                icon
+              });
+            }).catch(err => {
+              console.warn('[Notification] ServiceWorker fallback notification failed:', err);
+            });
+          }
+        }
       }
     }
   }, []);
