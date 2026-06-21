@@ -83,8 +83,12 @@ export function useNostrStore(
   }, []);
 
   const requestNotificationPermission = useCallback(async () => {
-    if ('Notification' in window && Notification.permission === 'default') {
-      await Notification.requestPermission();
+    if ('Notification' in window && typeof Notification.requestPermission === 'function' && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch (err) {
+        console.warn('[Notification] Failed to request permission:', err);
+      }
     }
   }, []);
 

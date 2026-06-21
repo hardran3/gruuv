@@ -18,13 +18,20 @@ export function useUploadWorker({
   const workerRef = useRef<Worker | null>(null);
 
   useEffect(() => {
-    const worker = new Worker(
-      new URL('../../workers/upload.worker.ts', import.meta.url)
-    );
-    workerRef.current = worker;
+    let worker: Worker | null = null;
+    try {
+      worker = new Worker(
+        new URL('../../workers/upload.worker.ts', import.meta.url)
+      );
+      workerRef.current = worker;
+    } catch (e) {
+      console.warn('Failed to initialize upload worker hook:', e);
+    }
 
     return () => {
-      worker.terminate();
+      if (worker) {
+        worker.terminate();
+      }
       if (queueRef.current && queueRef.current.length > 0) {
         const urls = queueRef.current.map(item => item.coverUrl).filter(Boolean);
         urls.forEach(url => {

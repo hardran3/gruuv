@@ -32,7 +32,11 @@ export function useAlbumEnhancement({
 
   // Initialize and clean up Web Worker
   useEffect(() => {
-    conversionWorkerRef.current = new Worker(new URL('../workers/upload.worker.ts', import.meta.url));
+    try {
+      conversionWorkerRef.current = new Worker(new URL('../workers/upload.worker.ts', import.meta.url));
+    } catch (e) {
+      console.warn('Failed to initialize album enhancement worker:', e);
+    }
     return () => {
       conversionWorkerRef.current?.terminate();
     };

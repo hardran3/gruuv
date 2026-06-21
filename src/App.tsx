@@ -173,7 +173,11 @@ export default function App() {
 
   // Worker setup
   useEffect(() => {
-    conversionWorkerRef.current = new Worker(new URL('./workers/upload.worker.ts', import.meta.url));
+    try {
+      conversionWorkerRef.current = new Worker(new URL('./workers/upload.worker.ts', import.meta.url));
+    } catch (e) {
+      console.warn('Failed to initialize upload worker:', e);
+    }
     return () => { conversionWorkerRef.current?.terminate(); };
   }, []);
 
