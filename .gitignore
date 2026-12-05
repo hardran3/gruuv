@@ -9,4 +9,7 @@ coverage/
 *.md
 !README.md
 !readme.md
+!MUSIC_EVENTS_SPEC.md
+!MUSIC_TRACKS_EXTENDED.md
+!SCANNING_SPEC.md
 .nsite/
