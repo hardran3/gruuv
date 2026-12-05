@@ -1,6 +1,0 @@
-{
-  "name": "gruuv",
-  "description": "A decentralized music sharing, social discovery, and curation client powered by Nostr (NIP-94) and Blossom file servers.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
