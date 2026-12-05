@@ -43,8 +43,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Bypass audio files (Blossom servers / CDN URLs) to prevent filling cache
+  // Bypass audio/video files (Blossom servers, CDN URLs, or destination hints) to prevent filling cache and breaking range requests
   if (
+    event.request.destination === 'audio' ||
+    event.request.destination === 'video' ||
     event.request.url.includes('.mp3') || 
     event.request.url.includes('.wav') || 
     event.request.url.includes('.flac') ||
